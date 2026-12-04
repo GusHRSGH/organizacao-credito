@@ -5,10 +5,12 @@ import { EmptyState, Metric, PageHeading } from '../components/ui'
 import ReceivingPanel from '../components/ReceivingPanel'
 import SettleByAmount from '../components/SettleByAmount'
 import FeePanel, { type FeeBlock } from '../components/FeePanel'
+import EditDialog from '../components/EditDialog'
+import type { LocalSource } from '../services/localSource'
 import SettledModal from '../components/SettledModal'
 import { invoiceOptions } from '../components/InvoiceOptions'
 import { settledIds, settledMessage, settledSummary } from '../lib/settled'
-import { chargeCents, displayOf, feeLine, feeSplitFor, spendByPerson } from '../lib/fee'
+import { chargeCents, displayOf, feeLine, feeSplitFor, markFee, personFee, spendByPerson, visibleFee, type FeeAction } from '../lib/fee'
 import { billsByPerson, buildGroupMessage, buildMessage, type FeeCharge, type PersonBill } from '../lib/billing'
 import { hasReceiving, pixCode, readReceiving } from '../lib/receiving'
 import { useSettings } from '../lib/settings'
@@ -29,11 +31,13 @@ interface Props {
   onChanged: () => Promise<void>
   notify: (kind: 'notice' | 'error', text: string) => void
   onDrill: (filter: DrillFilter) => void
+  /** Para editar um lançamento direto da cobrança. */
+  local?: LocalSource | null
   /** Com mais de uma carteira: tudo de todas, para somar o mesmo mês de vencimento. */
   everything?: Everything | null
 }
 
-export default function Billing({ source, invoices, transactions, invoiceId, onInvoice, onChanged, notify, onDrill, everything }: Props) {
+export default function Billing({ source, invoices, transactions, invoiceId, onInvoice, onChanged, notify, onDrill, everything, local = null }: Props) {
   const [open, setOpen] = useState<string | null>(null)
   const [paying, setPaying] = useState<string | null>(null)
   const [scope, setScope] = useState<'month' | 'all'>('month')
@@ -60,7 +64,7 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
     const share = block.split?.shares.find((item) => item.name === name && !item.paid && item.share > 0)
     return share && block.split ? [{ invoiceId: block.invoiceId, fee: block.split.fee, amount: share.share, text: `${feeLine(block.split.fee, share)}${all ? ` · ${block.label}` : ''}` }] : []
   }), [feeBlocks, all])
-  const feeDue = useMemo(() => new Map(feeBlocks.flatMap((block) => block.split?.shares ?? []).filter((share) => !share.paid).reduce((map, share) => map.set(share.name, (map.get(share.name) ?? 0) + share.share), new Map<string, number>())), [feeBlocks])
+  const feeDue = useMemo(() => new Map(feeBlocks.flatMap((block) => block.split?.shares ?? []).filter((share) => !share.paid && share.share > 0).reduce((map, share) => map.set(share.name, (map.get(share.name) ?? 0) + share.share), new Map<string, number>())), [feeBlocks])
   const bills = useMemo(() => {
     const list = billsByPerson(transactions.filter((row) => (all ? row.status !== 'paid' : row.invoice_id === invoiceId)))
     // Quem só deve a taxa (já pagou as compras) também aparece na cobrança.
@@ -111,8 +115,48 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
     try { await source.removeInvoice(invoice.id); await onChanged(); notify('notice', `Fatura de ${invoice.label} apagada. Dá para restaurar em Dados e backup.`) } catch (cause) { notify('error', messageOf(cause)) }
   }
   async function payFees(name: string) {
-    for (const charge of feesOf(name)) await source.saveFee({ ...charge.fee, paid: [...charge.fee.paid.filter((n) => n !== name), name] })
+    for (const charge of feesOf(name)) await source.saveFee(markFee(charge.fee, name, 'paid'))
     await loadFees()
+  }
+
+  // Taxa da pessoa direto no card: paga, desconsiderada ou de volta em aberto, com Desfazer.
+  const [feeUndo, setFeeUndo] = useState<{ text: string; restore: () => Promise<void> } | null>(null)
+  useEffect(() => {
+    if (!feeUndo) return
+    const timer = setTimeout(() => setFeeUndo(null), 9000)
+    return () => clearTimeout(timer)
+  }, [feeUndo])
+  async function setPersonFee(name: string, action: FeeAction, shown: number) {
+    const targets = feeBlocks.flatMap((block) => {
+      const share = block.split?.shares.find((item) => item.name === name)
+      if (!share || !block.split) return []
+      const open = !share.paid && !share.waived && share.share > 0
+      return (action === 'open' ? share.paid || share.waived : open) ? [block.split.fee] : []
+    })
+    if (!targets.length) return
+    try {
+      for (const fee of targets) await source.saveFee(markFee(fee, name, action))
+      await loadFees(); await onChanged()
+      const text = action === 'paid' ? `Taxa de ${name} marcada como paga (${money(shown)}).` : action === 'waived' ? `Taxa de ${name} desconsiderada (${money(shown)}).` : `Taxa de ${name} voltou a ficar em aberto.`
+      setFeeUndo({ text, restore: async () => { for (const fee of targets) await source.saveFee(fee); await loadFees() } })
+    } catch (cause) { notify('error', messageOf(cause)) }
+  }
+  async function undoFee() {
+    if (!feeUndo) return
+    const { restore } = feeUndo
+    setFeeUndo(null)
+    try { await restore(); await onChanged() } catch (cause) { notify('error', messageOf(cause)) }
+  }
+
+  // Cada lançamento em "Ver detalhes": tocar abre Marcar como pago / Desconsiderar pago e Editar.
+  const [rowOpen, setRowOpen] = useState<string | null>(null)
+  const [editingRow, setEditingRow] = useState<Transaction | null>(null)
+  async function toggleRow(row: Transaction) {
+    const next = row.status === 'paid' ? 'pending' : 'paid'
+    try {
+      await source.setStatusMany([row.id], next); await onChanged(); setRowOpen(null)
+      setFeeUndo({ text: next === 'paid' ? `“${row.description}” marcado como pago.` : `“${row.description}” voltou a ficar pendente.`, restore: () => source.setStatusMany([row.id], row.status) })
+    } catch (cause) { notify('error', messageOf(cause)) }
   }
   const openInvoices = new Set(transactions.filter((row) => row.status !== 'paid').map((row) => row.invoice_id)).size
   const scopeLabel = all ? `${openInvoices} ${openInvoices === 1 ? 'fatura' : 'faturas'}` : invoice?.label ?? 'este mês'
@@ -292,6 +336,23 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
               <div className="bill-due"><span>{due > 0 ? 'Deve' : 'Em dia'}</span><b className={due > 0 ? 'warn' : 'ok'}>{money(due > 0 ? netDue(bill) : 0)}</b></div>
             </div>
             <div className="bill-progress" role="img" aria-label={`${Math.round(share * 100)}% pago`}><i style={{ width: `${share * 100}%` }} /></div>
+            {(() => {
+              // Valor da taxa como a pessoa enxerga, pelas regras dela (à vista, embutida ou arredondada).
+              const state = personFee(feeBlocks.map((block) => block.split), bill.name)
+              const display = displayFor(bill.name)
+              const seen = (amount: number) => visibleFee(bill.pending, amount, display)
+              if (state.due <= 0 && state.paid <= 0 && state.waived <= 0) return null
+              const how = display ? (display.mode === 'rounded' ? ' · arredondada' : ' · embutida') : ''
+              return <div className="bill-fee-row" aria-label={`Taxa de ${bill.name}`}>
+                {state.due > 0 && <>
+                  <span className="grow">Taxa em aberto: <b>{money(seen(state.due))}</b><small>{how}</small></span>
+                  <button className="secondary-button" onClick={() => void setPersonFee(bill.name, 'paid', seen(state.due))}><Icon name="check" size={16} />Taxa paga</button>
+                  <button className="text-button" onClick={() => void setPersonFee(bill.name, 'waived', seen(state.due))}>Desconsiderar taxa</button>
+                </>}
+                {state.due <= 0 && state.paid > 0 && <><span className="grow fee-done">✓ Taxa paga: {money(seen(state.paid))}{how}</span><button className="text-button" onClick={() => void setPersonFee(bill.name, 'open', 0)}><Icon name="undo" size={15} />Desfazer</button></>}
+                {state.due <= 0 && state.paid <= 0 && state.waived > 0 && <><span className="grow fee-off">Taxa desconsiderada: {money(seen(state.waived))}</span><button className="text-button" onClick={() => void setPersonFee(bill.name, 'open', 0)}><Icon name="undo" size={15} />Desfazer</button></>}
+              </div>
+            })()}
             <div className="bill-actions">
               <button className="secondary-button" disabled={due <= 0 && !hasOthers(bill.name)} onClick={() => { if (hasOthers(bill.name)) setChoice({ name: debtOf(bill.name)!.name, kind: 'pix', where: 'card' }); else void sharePix(bill) }}><Icon name="wallet" size={16} />Compartilhar Pix</button>
               {(advanced || moreFor === bill.name) && <button className="secondary-button" onClick={() => void sendDetails(bill)}><Icon name="copy" size={16} />Enviar detalhes</button>}
@@ -330,8 +391,14 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
               </div>
             })()}
             {paying === bill.name && <SettleByAmount name={bill.name} rows={bill.rows} fee={Math.max(0, Math.round((due - bill.pending) * 100) / 100)} onConfirm={(ids, feePaid, credit) => settleSome(bill, ids, feePaid, credit)} onCancel={() => setPaying(null)} />}
-            {expanded && <ul className="bill-rows">{bill.rows.map((row) => <li key={row.id} className={row.status === 'paid' ? 'done' : ''}>
-              <span>{formatDate(row.occurred_on).slice(0, 5)}</span><span className="grow">{row.description}{row.installment_count ? ` (${row.installment_number}/${row.installment_count})` : ''}</span><span className="muted">{row.category?.name ?? ''}</span><b>{money(Number(row.amount))}</b>
+            {expanded && <ul className="bill-rows">{bill.rows.map((row) => <li key={row.id} className={`${row.status === 'paid' ? 'done' : ''} tappable${rowOpen === row.id ? ' open' : ''}`}>
+              <button className="bill-row-main" aria-expanded={rowOpen === row.id} onClick={() => setRowOpen(rowOpen === row.id ? null : row.id)}>
+                <span>{formatDate(row.occurred_on).slice(0, 5)}</span><span className="grow">{row.description}{row.installment_count ? ` (${row.installment_number}/${row.installment_count})` : ''}</span><span className="muted">{row.category?.name ?? ''}</span><b>{money(Number(row.amount))}</b>
+              </button>
+              {rowOpen === row.id && <div className="bill-row-actions">
+                <button className="secondary-button" onClick={() => void toggleRow(row)}>{row.status === 'paid' ? <><Icon name="undo" size={15} />Desconsiderar pago</> : <><Icon name="check" size={15} />Marcar como pago</>}</button>
+                {local && <button className="text-button" onClick={() => { setEditingRow(row); setRowOpen(null) }}>Editar</button>}
+              </div>}
             </li>)}</ul>}
           </article>
         })}
@@ -346,5 +413,7 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
       </li>)}</ul>
     </details>}
     {summary && shown && <SettledModal summary={summary} celebrate={shown.celebrate} onShare={() => void shareSettled()} onClose={() => setShown(null)} />}
+    {editingRow && local && <EditDialog row={editingRow} group={editingRow.installment_group ? transactions.filter((row) => row.installment_group === editingRow.installment_group) : [editingRow]} local={local} people={[...new Set(transactions.map((row) => row.person?.name).filter((name): name is string => !!name))].sort((a, b) => a.localeCompare(b, 'pt-BR'))} categories={[...new Set(transactions.map((row) => row.category?.name).filter((name): name is string => !!name))].sort((a, b) => a.localeCompare(b, 'pt-BR'))} onClose={() => setEditingRow(null)} onSaved={onChanged} notify={notify} />}
+    {feeUndo && <div className="snackbar" role="status"><span>{feeUndo.text}</span><button className="text-button" onClick={() => void undoFee()}><Icon name="undo" size={15} />Desfazer</button></div>}
   </>
 }

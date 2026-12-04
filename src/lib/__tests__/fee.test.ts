@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { feeFor, feeLine, splitFee } from '../fee'
+import { feeFor, feeLine, markFee, personFee, splitFee, visibleFee } from '../fee'
 import type { CardFee, Invoice } from '../../types'
 
 const fee = (patch: Partial<CardFee> = {}): CardFee => ({ invoice_id: 'i1', name: 'Taxa teste', mode: 'fixed', value: 50, excluded: [], overrides: {}, paid: [], ...patch })
@@ -88,5 +88,45 @@ describe('limite de cada pessoa e extra por passar do limite', () => {
   it('limites e % extra se repetem na fatura seguinte', () => {
     const invoices = [{ id: 'nov', period: '2026-11-01' }, { id: 'dez', period: '2026-12-01' }] as Invoice[]
     expect(feeFor('dez', invoices, [fee({ invoice_id: 'nov', limits: { Gusta: 1200 }, extraPct: 10 })])!.fee).toMatchObject({ limits: { Gusta: 1200 }, extraPct: 10 })
+  })
+})
+
+describe('taxa paga, desconsiderada e desfazer', () => {
+  const base = { invoice_id: 'f1', name: 'Taxa', mode: 'fixed' as const, value: 30, excluded: [], overrides: {}, paid: [] }
+  const spend = new Map([['Ana', 200], ['Lu', 100]])
+
+  it('desconsiderar zera a parte da pessoa sem mexer na dos outros', () => {
+    const before = splitFee(base, spend)
+    const after = splitFee(markFee(base, 'Lu', 'waived'), spend)
+    const ana = (s: typeof before) => s.shares.find((x) => x.name === 'Ana')!
+    const lu = after.shares.find((x) => x.name === 'Lu')!
+    expect(ana(after).share).toBe(ana(before).share)
+    expect(lu.share).toBe(0)
+    expect(lu.waived).toBe(true)
+    expect(lu.forgiven).toBe(10)
+    expect(after.total).toBe(20)
+  })
+
+  it('paga e desconsiderada nunca ao mesmo tempo, e desfazer volta a ficar em aberto', () => {
+    const waived = markFee(base, 'Lu', 'waived')
+    const paid = markFee(waived, 'Lu', 'paid')
+    expect(paid.paid).toEqual(['Lu'])
+    expect(paid.waived).toEqual([])
+    const open = markFee(paid, 'Lu', 'open')
+    expect(open.paid).toEqual([])
+    expect(open.waived).toEqual([])
+    expect(splitFee(open, spend).shares.find((x) => x.name === 'Lu')!.share).toBe(10)
+  })
+
+  it('soma a taxa da pessoa por estado', () => {
+    const split = { fee: base, inherited: false, ...splitFee(markFee(base, 'Ana', 'paid'), spend) }
+    expect(personFee([split], 'Ana')).toEqual({ due: 0, paid: 20, waived: 0 })
+    expect(personFee([split], 'Lu')).toEqual({ due: 10, paid: 0, waived: 0 })
+  })
+
+  it('valor visível segue a regra da pessoa: arredondada é a diferença até o total redondo', () => {
+    expect(visibleFee(182.4, 5.1, null)).toBe(5.1)
+    expect(visibleFee(182.4, 5.1, { mode: 'embedded', style: 'note' })).toBe(5.1)
+    expect(visibleFee(182.4, 5.1, { mode: 'rounded', style: 'note' })).toBe(7.6)
   })
 })
