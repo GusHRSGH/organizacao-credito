@@ -3,6 +3,13 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 71, date: '2026-12-04', title: 'Atualização que não trava',
+    items: [
+      'Quando o GitHub recusa a consulta de versões (acontece na rede do celular, que divide o endereço com muita gente), o app procura a versão nova por outro caminho.',
+      'Se mesmo assim não der, o aviso tem “Baixar pelo navegador”, que abre a página da versão mais nova.',
+    ],
+  },
+  {
     n: 70, date: '2026-12-04', title: 'Pagou um valor entende a taxa de cada pessoa',
     items: [
       'Com taxa embutida ou arredondada, o “Pagou um valor” compara com os valores que a pessoa recebeu na cobrança, já com a parte da taxa em cada compra. Pagou algumas compras, pagou a parte da taxa delas, e nada vira crédito por engano.',
