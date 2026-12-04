@@ -3,6 +3,13 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 69, date: '2026-12-04', title: 'Crédito sem surpresa',
+    items: [
+      'Pagou um valor: quando a pessoa manda mais do que os lançamentos escolhidos, o que sobra paga a taxa primeiro. Antes, a parte da taxa virava crédito e a taxa continuava em aberto.',
+      'Toque no “crédito” do card para ver de onde ele veio e, se estiver errado, use “Zerar crédito”, com Desfazer.',
+    ],
+  },
+  {
     n: 68, date: '2026-12-03', title: 'Taxa paga ou desconsiderada, direto no card',
     items: [
       'Na Cobrança, o card de cada pessoa mostra a taxa em aberto com dois botões: “Taxa paga” e “Desconsiderar taxa”. O valor segue o jeito da taxa daquela pessoa: à vista ou embutida mostra a taxa, arredondada mostra a diferença até o total redondo.',

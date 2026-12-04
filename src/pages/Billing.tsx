@@ -148,6 +148,18 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
     try { await restore(); await onChanged() } catch (cause) { notify('error', messageOf(cause)) }
   }
 
+  // Crédito: tocar mostra de onde veio e deixa zerar (com Desfazer), para corrigir crédito que não existe.
+  const [creditOpen, setCreditOpen] = useState<string | null>(null)
+  async function zeroCredit(name: string) {
+    const amount = balanceOf(name)
+    if (amount <= 0.004) return
+    try {
+      await source.addCredit(name, -amount, 'Zerado à mão')
+      setCredits(await source.listCredits()); setCreditOpen(null); await onChanged()
+      setFeeUndo({ text: `Crédito de ${name} zerado (${money(amount)}).`, restore: async () => { await source.addCredit(name, amount, 'Desfeito: crédito restaurado'); setCredits(await source.listCredits()) } })
+    } catch (cause) { notify('error', messageOf(cause)) }
+  }
+
   // Cada lançamento em "Ver detalhes": tocar abre Marcar como pago / Desconsiderar pago e Editar.
   const [rowOpen, setRowOpen] = useState<string | null>(null)
   const [editingRow, setEditingRow] = useState<Transaction | null>(null)
@@ -332,9 +344,14 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
           return <article key={bill.name} data-tour={position === 0 ? 'bill-card' : undefined} className="bill-card">
             <div className="bill-head">
               <span className="avatar">{bill.name[0].toUpperCase()}</span>
-              <div className="bill-name"><b>{bill.name}</b><small>{bill.rows.length} {bill.rows.length === 1 ? 'lançamento' : 'lançamentos'} · total {money(bill.total)}</small>{fee > 0 && <small className="bill-fee">+ taxa {money(fee)}{(() => { const d = displayFor(bill.name); return d ? (d.mode === 'rounded' ? ` · arredonda para ${money(due)}` : ' · embutida') : '' })()}</small>}{balanceOf(bill.name) > 0 && <small className="bill-credit">crédito {money(balanceOf(bill.name))}{due > 0 ? ' (já descontado)' : ''}</small>}</div>
+              <div className="bill-name"><b>{bill.name}</b><small>{bill.rows.length} {bill.rows.length === 1 ? 'lançamento' : 'lançamentos'} · total {money(bill.total)}</small>{fee > 0 && <small className="bill-fee">+ taxa {money(fee)}{(() => { const d = displayFor(bill.name); return d ? (d.mode === 'rounded' ? ` · arredonda para ${money(due)}` : ' · embutida') : '' })()}</small>}{balanceOf(bill.name) > 0 && <button className="bill-credit link-like" aria-expanded={creditOpen === bill.name} onClick={() => setCreditOpen(creditOpen === bill.name ? null : bill.name)}>crédito {money(balanceOf(bill.name))}{due > 0 ? ' (já descontado)' : ''} ›</button>}</div>
               <div className="bill-due"><span>{due > 0 ? 'Deve' : 'Em dia'}</span><b className={due > 0 ? 'warn' : 'ok'}>{money(due > 0 ? netDue(bill) : 0)}</b></div>
             </div>
+            {creditOpen === bill.name && balanceOf(bill.name) > 0 && <div className="credit-panel" role="group" aria-label={`Crédito de ${bill.name}`}>
+              <p className="muted">De onde veio o crédito de {bill.name.split(/\s+/)[0]}:</p>
+              <ul>{credits.filter((entry) => entry.person.trim().toLowerCase() === bill.name.trim().toLowerCase()).map((entry) => <li key={entry.id}><span>{formatDate(entry.created_at.slice(0, 10)).slice(0, 5)}</span><span className="grow">{entry.note || 'Sem descrição'}</span><b className={entry.amount < 0 ? 'neg' : ''}>{entry.amount < 0 ? '−' : '+'}{money(Math.abs(entry.amount))}</b></li>)}</ul>
+              <button className="secondary-button" onClick={() => void zeroCredit(bill.name)}><Icon name="undo" size={15} />Zerar crédito</button>
+            </div>}
             <div className="bill-progress" role="img" aria-label={`${Math.round(share * 100)}% pago`}><i style={{ width: `${share * 100}%` }} /></div>
             {(() => {
               // Valor da taxa como a pessoa enxerga, pelas regras dela (à vista, embutida ou arredondada).
