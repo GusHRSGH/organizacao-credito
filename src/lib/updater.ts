@@ -1,5 +1,5 @@
 import { App } from '@capacitor/app'
-import { registerPlugin } from '@capacitor/core'
+import { CapacitorHttp, registerPlugin } from '@capacitor/core'
 import { isNative } from './native'
 
 const REPO = 'GusHRSGH/organizacao-credito'
@@ -41,10 +41,8 @@ export async function checkForUpdate(force = false): Promise<UpdateInfo | null> 
     const last = Number(localStorage.getItem(CHECKED_KEY) ?? 0)
     if (!force && Date.now() - last < CHECK_EVERY_MS) return null
   } catch { /* segue sem cache */ }
-  const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json' } })
-  if (!response.ok) throw new Error('Não consegui consultar as versões no GitHub.')
+  const release = await latestRelease()
   try { localStorage.setItem(CHECKED_KEY, String(Date.now())) } catch { /* ignora */ }
-  const release = await response.json() as { tag_name?: string; body?: string; assets?: Array<{ name?: string; browser_download_url?: string }> }
   const build = parseBuild(release.tag_name ?? '')
   const url = pickApk(release.assets ?? [])
   if (build === null || !url) return null
@@ -60,4 +58,27 @@ export async function installUpdate(info: UpdateInfo, onProgress: (percent: numb
   if (!allowed) { await ApkInstaller.openInstallSettings(); throw new Error('Ative "Permitir desta fonte" para o app, volte e toque em Atualizar de novo.') }
   const listener = await ApkInstaller.addListener('progress', (data) => onProgress(data.percent))
   try { await ApkInstaller.installFromUrl({ url: info.url }) } finally { await listener.remove() }
+}
+
+type Release = { tag_name?: string; body?: string; assets?: Array<{ name?: string; browser_download_url?: string }> }
+
+/**
+ * Última Release. A API do GitHub libera poucas consultas por hora por IP, e na rede do celular o IP é
+ * dividido com muita gente; quando ela recusa, o app segue o redirecionamento da página "releases/latest"
+ * (que não tem esse limite) e monta o endereço do APK pelo nome padrão.
+ */
+async function latestRelease(): Promise<Release> {
+  try {
+    const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json' } })
+    if (response.ok) return await response.json() as Release
+  } catch { /* tenta pelo outro caminho */ }
+  try {
+    const page = await CapacitorHttp.get({ url: `https://github.com/${REPO}/releases/latest` })
+    const tag = (page.url ?? '').match(/\/releases\/tag\/(v?\d+\.\d+)$/)?.[1]
+    if (page.status >= 200 && page.status < 400 && tag) {
+      const name = `organizacao-credito-${tag.replace(/^v/, '')}.apk`
+      return { tag_name: tag, body: '', assets: [{ name, browser_download_url: `${DOWNLOAD_PREFIX}${tag}/${name}` }] }
+    }
+  } catch { /* cai no erro abaixo */ }
+  throw new Error('Não consegui consultar as versões no GitHub. Confira a internet e tente de novo daqui a pouco.')
 }

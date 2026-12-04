@@ -30,6 +30,9 @@ export default function UpdateBanner({ manualSignal }: { manualSignal: number })
       <button className="primary-button" onClick={() => void update()} disabled={percent !== null}><Icon name="download" size={16} />Atualizar</button>
       <button className="text-button" onClick={() => { skipUpdate(info.build); setInfo(null) }} disabled={percent !== null}>Depois</button>
     </div>}
-    {!info && <button className="text-button" onClick={() => setError('')}>Fechar</button>}
+    {!info && <div className="button-row">
+      <a className="text-button" href="https://github.com/GusHRSGH/organizacao-credito/releases/latest" target="_blank" rel="noreferrer">Baixar pelo navegador</a>
+      <button className="text-button" onClick={() => setError('')}>Fechar</button>
+    </div>}
   </div>
 }
