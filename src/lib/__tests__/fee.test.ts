@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { feeFor, feeLine, markFee, personFee, splitFee, visibleFee } from '../fee'
+import { addFeeReceived, feeFor, feeLine, markFee, personFee, settleFee, splitFee, visibleFee } from '../fee'
 import type { CardFee, Invoice } from '../../types'
 
 const fee = (patch: Partial<CardFee> = {}): CardFee => ({ invoice_id: 'i1', name: 'Taxa teste', mode: 'fixed', value: 50, excluded: [], overrides: {}, paid: [], ...patch })
@@ -120,13 +120,64 @@ describe('taxa paga, desconsiderada e desfazer', () => {
 
   it('soma a taxa da pessoa por estado', () => {
     const split = { fee: base, inherited: false, ...splitFee(markFee(base, 'Ana', 'paid'), spend) }
-    expect(personFee([split], 'Ana')).toEqual({ due: 0, paid: 20, waived: 0 })
-    expect(personFee([split], 'Lu')).toEqual({ due: 10, paid: 0, waived: 0 })
+    expect(personFee([split], 'Ana')).toEqual({ due: 0, paid: 20, waived: 0, received: 0 })
+    expect(personFee([split], 'Lu')).toEqual({ due: 10, paid: 0, waived: 0, received: 0 })
   })
 
   it('valor visível segue a regra da pessoa: arredondada é a diferença até o total redondo', () => {
     expect(visibleFee(182.4, 5.1, null)).toBe(5.1)
     expect(visibleFee(182.4, 5.1, { mode: 'embedded', style: 'note' })).toBe(5.1)
     expect(visibleFee(182.4, 5.1, { mode: 'rounded', style: 'note' })).toBe(7.6)
+  })
+})
+
+describe('pagou um valor pela regra da taxa', () => {
+  // Caso real: compras 139,88 + 86,38 + 100,27 + 36,40 com taxa embutida de 14,52 (cobrança de 377,45).
+  const raw = [13988, 8638, 10027, 3640]
+  const embedded = { mode: 'embedded' as const, style: 'spread' as const }
+
+  it('embutida: as compras aparecem com a parte da taxa, como na mensagem', () => {
+    const plan = settleFee(raw, 1452, embedded)
+    expect(plan.owed).toBe(37745)
+    expect(plan.visible.reduce((a, b) => a + b, 0)).toBe(37745)
+    expect(plan.visible[0] + plan.visible[1]).toBe(23531)
+  })
+
+  it('embutida: pagar sem o Sushi e o Sorvete paga a parte da taxa dessas compras, sem crédito', () => {
+    const result = settleFee(raw, 1452, embedded).apply(new Set([0, 1]), 23531)
+    expect(result.credit).toBe(0)
+    expect(result.feePaid).toBe(false)
+    expect(result.feePart).toBe(905)
+  })
+
+  it('embutida: pagar tudo quita a taxa', () => {
+    const result = settleFee(raw, 1452, embedded).apply(new Set([0, 1, 2, 3]), 37745)
+    expect(result).toEqual({ feePaid: true, feePart: 1452, credit: 0 })
+  })
+
+  it('arredondada: a parte paga da taxa volta para a taxa calculada', () => {
+    const plan = settleFee(raw, 1452, { mode: 'rounded', style: 'spread' })
+    expect(plan.owed).toBe(38000)
+    const result = plan.apply(new Set([0, 1, 2, 3]), 38000)
+    expect(result).toEqual({ feePaid: true, feePart: 1452, credit: 0 })
+  })
+
+  it('à vista: a sobra das compras paga a taxa e só o resto vira crédito', () => {
+    const plan = settleFee(raw, 1452, null)
+    expect(plan.apply(new Set([0, 1]), 22626 + 1000)).toEqual({ feePaid: false, feePart: 1000, credit: 0 })
+    expect(plan.apply(new Set([0, 1, 2, 3]), 36293 + 2000)).toEqual({ feePaid: true, feePart: 1452, credit: 548 })
+  })
+
+  it('parte da taxa já paga sai do que falta e, completando, a taxa vira paga', () => {
+    const fee = { invoice_id: 'f1', name: 'Taxa', mode: 'fixed' as const, value: 30, excluded: [], overrides: {}, paid: [] }
+    const spend = new Map([['Ana', 200], ['Lu', 100]])
+    const part = addFeeReceived(fee, 'Lu', 4, 10)
+    const lu = splitFee(part, spend).shares.find((x) => x.name === 'Lu')!
+    expect(lu.share).toBe(6)
+    expect(lu.received).toBe(4)
+    expect(splitFee(part, spend).total).toBe(30)
+    const done = addFeeReceived(part, 'Lu', 6, 10)
+    expect(done.paid).toEqual(['Lu'])
+    expect(done.received).toEqual({})
   })
 })

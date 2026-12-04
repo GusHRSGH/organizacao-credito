@@ -39,7 +39,7 @@ export function validateBackup(input: unknown): LocalData {
     if (seen.has(row.id)) throw new Error('O backup contém lançamentos duplicados.')
     seen.add(row.id)
   }
-  if (data.fees !== undefined && (!Array.isArray(data.fees) || data.fees.some((fee) => !isObject(fee) || !isString(fee.invoice_id) || !isString(fee.name) || typeof fee.value !== 'number' || !Array.isArray(fee.excluded) || !Array.isArray(fee.paid) || (fee.waived !== undefined && !Array.isArray(fee.waived)) || !isObject(fee.overrides)))) {
+  if (data.fees !== undefined && (!Array.isArray(data.fees) || data.fees.some((fee) => !isObject(fee) || !isString(fee.invoice_id) || !isString(fee.name) || typeof fee.value !== 'number' || !Array.isArray(fee.excluded) || !Array.isArray(fee.paid) || (fee.waived !== undefined && !Array.isArray(fee.waived)) || (fee.received !== undefined && !isObject(fee.received)) || !isObject(fee.overrides)))) {
     throw new Error('O backup contém uma taxa do cartão inválida.')
   }
   const clean = structuredClone(data) as unknown as LocalData

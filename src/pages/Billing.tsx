@@ -10,7 +10,7 @@ import type { LocalSource } from '../services/localSource'
 import SettledModal from '../components/SettledModal'
 import { invoiceOptions } from '../components/InvoiceOptions'
 import { settledIds, settledMessage, settledSummary } from '../lib/settled'
-import { chargeCents, displayOf, feeLine, feeSplitFor, markFee, personFee, spendByPerson, visibleFee, type FeeAction } from '../lib/fee'
+import { addFeeReceived, chargeCents, displayOf, feeLine, feeSplitFor, markFee, personFee, spendByPerson, visibleFee, type FeeAction } from '../lib/fee'
 import { billsByPerson, buildGroupMessage, buildMessage, type FeeCharge, type PersonBill } from '../lib/billing'
 import { hasReceiving, pixCode, readReceiving } from '../lib/receiving'
 import { useSettings } from '../lib/settings'
@@ -283,10 +283,22 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
     try { if (ids.length) await source.setStatusMany(ids, 'paid'); if (fee) await payFees(bill.name); await spendCredit(bill.name, dueOf(bill), scopeLabel); await onChanged(); notify('notice', `${bill.name} está em dia nesta fatura.`) } catch (cause) { notify('error', messageOf(cause)) }
   }
 
-  async function settleSome(bill: PersonBill, ids: string[], feePaid = false, credit = 0) {
+  async function settleSome(bill: PersonBill, ids: string[], feePaid = false, credit = 0, feePart = 0) {
     try {
       if (ids.length) await source.setStatusMany(ids, 'paid')
       if (feePaid) await payFees(bill.name)
+      else if (feePart > 0.004) {
+        // Parte da taxa que entrou junto com as compras (taxa embutida) ou com a sobra: abate fatura por fatura.
+        let left = Math.round(feePart * 100)
+        for (const block of feeBlocks) {
+          const share = block.split?.shares.find((item) => item.name === bill.name && !item.paid && !item.waived && item.share > 0)
+          if (!share || !block.split || left <= 0) continue
+          const part = Math.min(left, Math.round(share.share * 100))
+          await source.saveFee(addFeeReceived(block.split.fee, bill.name, part / 100, share.share + share.received))
+          left -= part
+        }
+        await loadFees()
+      }
       if (credit > 0.004) await source.addCredit(bill.name, credit, `Pagou a mais em ${scopeLabel}`)
       setPaying(null)
       await onChanged()
@@ -362,7 +374,7 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
               const how = display ? (display.mode === 'rounded' ? ' · arredondada' : ' · embutida') : ''
               return <div className="bill-fee-row" aria-label={`Taxa de ${bill.name}`}>
                 {state.due > 0 && <>
-                  <span className="grow">Taxa em aberto: <b>{money(seen(state.due))}</b><small>{how}</small></span>
+                  <span className="grow">Taxa em aberto: <b>{money(seen(state.due))}</b><small>{how}{state.received > 0 ? ` · já pagou ${money(state.received)}` : ''}</small></span>
                   <button className="secondary-button" onClick={() => void setPersonFee(bill.name, 'paid', seen(state.due))}><Icon name="check" size={16} />Taxa paga</button>
                   <button className="text-button" onClick={() => void setPersonFee(bill.name, 'waived', seen(state.due))}>Desconsiderar taxa</button>
                 </>}
@@ -407,7 +419,7 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
                 </>}
               </div>
             })()}
-            {paying === bill.name && <SettleByAmount name={bill.name} rows={bill.rows} fee={Math.max(0, Math.round((due - bill.pending) * 100) / 100)} onConfirm={(ids, feePaid, credit) => settleSome(bill, ids, feePaid, credit)} onCancel={() => setPaying(null)} />}
+            {paying === bill.name && <SettleByAmount name={bill.name} rows={bill.rows} fee={feeDue.get(bill.name) ?? 0} display={displayFor(bill.name)} onConfirm={(ids, feePaid, credit, feePart) => settleSome(bill, ids, feePaid, credit, feePart)} onCancel={() => setPaying(null)} />}
             {expanded && <ul className="bill-rows">{bill.rows.map((row) => <li key={row.id} className={`${row.status === 'paid' ? 'done' : ''} tappable${rowOpen === row.id ? ' open' : ''}`}>
               <button className="bill-row-main" aria-expanded={rowOpen === row.id} onClick={() => setRowOpen(rowOpen === row.id ? null : row.id)}>
                 <span>{formatDate(row.occurred_on).slice(0, 5)}</span><span className="grow">{row.description}{row.installment_count ? ` (${row.installment_number}/${row.installment_count})` : ''}</span><span className="muted">{row.category?.name ?? ''}</span><b>{money(Number(row.amount))}</b>

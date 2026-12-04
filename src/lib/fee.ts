@@ -17,6 +17,8 @@ export interface FeeShare {
   /** Taxa desconsiderada (perdoada): `share` fica zerado e `forgiven` guarda quanto seria. */
   waived: boolean
   forgiven: number
+  /** Quanto da taxa já entrou em pagamento parcial; `share` é só o que falta. */
+  received: number
 }
 
 export type LimitLevel = 'ok' | 'near' | 'over'
@@ -76,9 +78,12 @@ export function splitFee(fee: CardFee, spend: Map<string, number>): { shares: Fe
     const limit = fee.limits?.[name]
     // Desconsiderada: a pessoa não paga e ninguém cobre a parte dela; os outros seguem com o mesmo valor.
     const waived = !!fee.waived?.includes(name) && !fee.paid.includes(name)
-    return { name, spend: value, share: waived ? 0 : (base + extra) / 100, base: base / 100, extra: extra / 100, limit: limit && limit > 0 ? limit : null, manual: manual[i] !== null, paid: fee.paid.includes(name), waived, forgiven: waived ? (base + extra) / 100 : 0 }
+    const paid = fee.paid.includes(name)
+    // Pagamento parcial: o que já entrou sai do que falta (paga ou desconsiderada, não conta).
+    const received = paid || waived ? 0 : Math.min(base + extra, Math.max(0, cents(fee.received?.[name] ?? 0)))
+    return { name, spend: value, share: waived ? 0 : (base + extra - received) / 100, base: base / 100, extra: extra / 100, limit: limit && limit > 0 ? limit : null, manual: manual[i] !== null, paid, waived, forgiven: waived ? (base + extra) / 100 : 0, received: received / 100 }
   })
-  return { shares: result, total: result.reduce((sum, item) => sum + cents(item.share), 0) / 100 }
+  return { shares: result, total: result.reduce((sum, item) => sum + cents(item.share) + cents(item.received), 0) / 100 }
 }
 
 /** A taxa desta fatura; sem configuração própria, repete a da fatura anterior mais recente (sem ajustes nem pagamentos). */
@@ -92,7 +97,7 @@ export function feeFor(invoiceId: string, invoices: Invoice[], fees: CardFee[]):
     .filter((entry): entry is { item: CardFee; period: string } => !!entry.period && entry.period < period)
     .sort((a, b) => b.period.localeCompare(a.period))[0]
   if (!previous) return null
-  return { fee: { ...previous.item, invoice_id: invoiceId, overrides: {}, paid: [], waived: [] }, inherited: true }
+  return { fee: { ...previous.item, invoice_id: invoiceId, overrides: {}, paid: [], waived: [], received: {} }, inherited: true }
 }
 
 /** Taxa calculada de uma fatura (ou null se não tem taxa ou ela está zerada). */
@@ -166,18 +171,18 @@ export function markFee(fee: CardFee, name: string, action: FeeAction): CardFee 
   return { ...fee, paid, waived }
 }
 
-export interface PersonFee { due: number; paid: number; waived: number }
+export interface PersonFee { due: number; paid: number; waived: number; received: number }
 
 /** Taxa de uma pessoa somando as faturas: em aberto, paga e desconsiderada (em reais, a taxa calculada). */
 export function personFee(splits: Array<FeeSplit | null | undefined>, name: string): PersonFee {
-  let due = 0; let paid = 0; let waived = 0
+  let due = 0; let paid = 0; let waived = 0; let received = 0
   for (const split of splits) for (const share of split?.shares ?? []) {
     if (share.name !== name) continue
     if (share.waived) waived += cents(share.forgiven)
     else if (share.paid) paid += cents(share.share)
-    else due += cents(share.share)
+    else { due += cents(share.share); received += cents(share.received) }
   }
-  return { due: due / 100, paid: paid / 100, waived: waived / 100 }
+  return { due: due / 100, paid: paid / 100, waived: waived / 100, received: received / 100 }
 }
 
 /**
@@ -188,4 +193,41 @@ export function visibleFee(pending: number, fee: number, display: FeeDisplay | n
   if (fee <= 0) return 0
   const open = Math.max(0, cents(pending))
   return (chargeCents(open, cents(fee), display) - open) / 100
+}
+
+/** Registra parte da taxa já paga; quando cobre a parte toda (`full`, em reais), a taxa vira paga. */
+export function addFeeReceived(fee: CardFee, name: string, amount: number, full: number): CardFee {
+  const total = cents(fee.received?.[name] ?? 0) + cents(amount)
+  const received = { ...(fee.received ?? {}) }
+  if (total >= cents(full)) {
+    delete received[name]
+    return { ...markFee(fee, name, 'paid'), received }
+  }
+  received[name] = total / 100
+  return { ...fee, received }
+}
+
+/**
+ * Conta do "Pagou um valor" pela regra da taxa da pessoa (tudo em centavos).
+ * Sem regra: compras pelo valor e a taxa à parte; o que sobra das compras paga a taxa, e só depois vira crédito.
+ * Embutida ou arredondada: cada compra leva a parte dela da taxa (como na cobrança diluída), então pagar algumas
+ * compras paga a parte da taxa delas.
+ */
+export function settleFee(raw: number[], fee: number, display: FeeDisplay | null) {
+  const sumRaw = raw.reduce((sum, value) => sum + value, 0)
+  const gross = display && fee > 0 ? chargeCents(sumRaw, fee, display) : sumRaw + fee
+  const visible = display && fee > 0 ? spreadCents(raw, gross) : raw
+  const rowsVisible = visible.reduce((sum, value) => sum + value, 0)
+  const feeVisible = gross - sumRaw
+  return {
+    visible, rowsVisible, feeVisible, owed: gross,
+    apply(paid: Set<number>, sent: number) {
+      let paidVisible = 0; let fromRows = 0
+      for (const i of paid) { if (i < 0) continue; paidVisible += visible[i]; fromRows += visible[i] - raw[i] }
+      const pot = fromRows + sent - paidVisible
+      const toFee = Math.max(0, Math.min(feeVisible, pot))
+      const feePaid = feeVisible > 0 && toFee >= feeVisible
+      return { feePaid, feePart: feeVisible > 0 ? Math.round((toFee * fee) / feeVisible) : 0, credit: Math.max(0, pot - feeVisible) }
+    },
+  }
 }
