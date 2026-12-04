@@ -94,6 +94,8 @@ export interface CardFee {
   overrides: Record<string, number>
   /** Quem já pagou a taxa desta fatura. */
   paid: string[]
+  /** Quem teve a taxa desconsiderada (perdoada) nesta fatura: não paga, e a parte dela não vai para ninguém. */
+  waived?: string[]
   /** Limite de gasto de cada pessoa na fatura (nome: valor). Sem limite = nunca paga extra. */
   limits?: Record<string, number>
   /** Como a taxa aparece para cada pessoa (nome: jeito). Sem entrada = linha da taxa à vista. */

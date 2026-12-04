@@ -3,6 +3,15 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 68, date: '2026-12-03', title: 'Taxa paga ou desconsiderada, direto no card',
+    items: [
+      'Na Cobrança, o card de cada pessoa mostra a taxa em aberto com dois botões: “Taxa paga” e “Desconsiderar taxa”. O valor segue o jeito da taxa daquela pessoa: à vista ou embutida mostra a taxa, arredondada mostra a diferença até o total redondo.',
+      'Desconsiderar perdoa a taxa da pessoa nesta fatura: ela não paga e ninguém cobre a parte dela, os outros continuam com o mesmo valor.',
+      'Errou? Logo depois do clique aparece “Desfazer”, e o card continua mostrando “Taxa paga” ou “Taxa desconsiderada” com Desfazer para voltar atrás quando quiser.',
+      'Em “Ver detalhes”, toque em um lançamento para marcar como pago, desconsiderar o pago (volta a ficar pendente) ou editar, também com Desfazer.',
+    ],
+  },
+  {
     n: 67, date: '2026-11-27', title: '“Enviar detalhes” sempre com as compras',
     items: ['Com a taxa discreta, o “Enviar detalhes” mandava só o total. Agora ele sempre lista as compras. A opção “só o total” virou “compras + total, sem mencionar”: a pessoa vê as compras e o total, sem nenhuma palavra sobre taxa.'],
   },

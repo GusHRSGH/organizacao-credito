@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
-import { DEFAULT_FEE_NAME, FEE_DISPLAY_OPTIONS, displayOf, displayValue, limitLevel, parseDisplay, splitFee, type FeeSplit } from '../lib/fee'
+import { DEFAULT_FEE_NAME, FEE_DISPLAY_OPTIONS, displayOf, displayValue, limitLevel, markFee, parseDisplay, splitFee, type FeeSplit } from '../lib/fee'
 import { parseMoney } from '../lib/quickEntry'
 import { money } from '../lib/format'
 import type { CardFee } from '../types'
@@ -66,8 +66,9 @@ export default function FeePanel({ blocks, editable, onSave }: Props) {
       {withFee.map((block) => <div key={block.invoiceId} className="fee-block">
         <b>{block.split!.fee.name} · {block.label} · {money(block.split!.total)}</b>
         <ul className="fee-people">{block.split!.shares.map((share) => <li key={share.name}>
-          <span className="grow">{share.name}{displayOf(block.split!.fee, share.name) ? <small className="fee-quiet">{displayOf(block.split!.fee, share.name)!.mode === 'rounded' ? ' · arredondada' : ' · embutida'}</small> : null}</span><b>{money(share.share)}</b>
-          <label className="check"><input type="checkbox" checked={share.paid} onChange={() => save({ ...block.split!.fee, paid: share.paid ? block.split!.fee.paid.filter((n) => n !== share.name) : [...block.split!.fee.paid, share.name] })} aria-label={`Taxa de ${share.name} em ${block.label} paga`} />Pago</label>
+          <span className="grow">{share.name}{displayOf(block.split!.fee, share.name) ? <small className="fee-quiet">{displayOf(block.split!.fee, share.name)!.mode === 'rounded' ? ' · arredondada' : ' · embutida'}</small> : null}</span><b>{share.waived ? <s>{money(share.forgiven)}</s> : money(share.share)}</b>
+          {share.waived ? <button className="text-button" onClick={() => save(markFee(block.split!.fee, share.name, 'open'))}>Desconsiderada · desfazer</button>
+            : <label className="check"><input type="checkbox" checked={share.paid} onChange={() => save(markFee(block.split!.fee, share.name, share.paid ? 'open' : 'paid'))} aria-label={`Taxa de ${share.name} em ${block.label} paga`} />Pago</label>}
         </li>)}</ul>
       </div>)}
     </section>
@@ -113,7 +114,8 @@ export default function FeePanel({ blocks, editable, onSave }: Props) {
                 onBlur={() => { const text = editing[person]; if (text === undefined) return; const amount = parseMoney(text.trim()); setEditing((all) => Object.fromEntries(Object.entries(all).filter(([n]) => n !== person))); if (amount !== null && Math.abs(amount - share.base) > 0.004) save({ ...draft, overrides: { ...draft.overrides, [person]: amount } }) }}
                 onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }} />
               {share.manual && <button className="text-button fee-reset" onClick={() => save({ ...draft, overrides: Object.fromEntries(Object.entries(draft.overrides).filter(([n]) => n !== person)) })}>Voltar ao calculado</button>}
-              <label className="check"><input type="checkbox" checked={share.paid} onChange={() => save({ ...draft, paid: share.paid ? draft.paid.filter((n) => n !== person) : [...draft.paid, person] })} aria-label={`Taxa de ${person} paga`} />Pago</label>
+              {share.waived ? <button className="text-button" onClick={() => save(markFee(draft, person, 'open'))}>Desconsiderada ({money(share.forgiven)}) · desfazer</button>
+                : <label className="check"><input type="checkbox" checked={share.paid} onChange={() => save(markFee(draft, person, share.paid ? 'open' : 'paid'))} aria-label={`Taxa de ${person} paga`} />Pago</label>}
               <label className="fee-display">Como aparece na cobrança
                 <select value={displayValue(displayOf(draft, person))} aria-label={`Como a taxa aparece para ${person}`} onChange={(event) => {
                   const next = parseDisplay(event.target.value)
