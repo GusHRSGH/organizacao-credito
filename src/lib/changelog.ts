@@ -3,6 +3,14 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 70, date: '2026-12-04', title: 'Pagou um valor entende a taxa de cada pessoa',
+    items: [
+      'Com taxa embutida ou arredondada, o “Pagou um valor” compara com os valores que a pessoa recebeu na cobrança, já com a parte da taxa em cada compra. Pagou algumas compras, pagou a parte da taxa delas, e nada vira crédito por engano.',
+      'A taxa pode ser paga em partes: o card mostra quanto já entrou e o que falta.',
+      'Taxa à vista: o que sobra das compras vai para a taxa (mesmo que não cubra ela toda) e só depois vira crédito.',
+    ],
+  },
+  {
     n: 69, date: '2026-12-04', title: 'Crédito sem surpresa',
     items: [
       'Pagou um valor: quando a pessoa manda mais do que os lançamentos escolhidos, o que sobra paga a taxa primeiro. Antes, a parte da taxa virava crédito e a taxa continuava em aberto.',

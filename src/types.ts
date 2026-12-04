@@ -96,6 +96,8 @@ export interface CardFee {
   paid: string[]
   /** Quem teve a taxa desconsiderada (perdoada) nesta fatura: não paga, e a parte dela não vai para ninguém. */
   waived?: string[]
+  /** Parte da taxa que a pessoa já pagou (pagamento parcial), em reais. Quando chega na parte toda, ela vai para `paid`. */
+  received?: Record<string, number>
   /** Limite de gasto de cada pessoa na fatura (nome: valor). Sem limite = nunca paga extra. */
   limits?: Record<string, number>
   /** Como a taxa aparece para cada pessoa (nome: jeito). Sem entrada = linha da taxa à vista. */

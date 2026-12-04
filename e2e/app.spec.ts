@@ -1432,7 +1432,7 @@ test('pagou um valor: o que sobra paga a taxa antes de virar crédito, e dá par
   // Mandou o mercado + a taxa: a taxa fica paga, nada vira crédito.
   await card.getByRole('button', { name: 'Pagou um valor' }).click()
   await card.getByLabel('Valor pago').fill('525,01')
-  await expect(card).toContainText('a taxa fica paga')
+  await expect(card).toContainText('A taxa também fica paga')
   await card.getByRole('button', { name: /Confirmar com a diferença|Marcar 1 como pago/ }).click()
   await expect(card.getByLabel('Taxa de tuca')).toContainText('Taxa paga')
   await expect(card).not.toContainText('crédito')

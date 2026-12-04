@@ -2,62 +2,71 @@ import { useMemo, useState } from 'react'
 import { parseMoney } from '../lib/quickEntry'
 import { suggestSettlement } from '../lib/settle'
 import { formatDate, moneyFull } from '../lib/format'
-import type { Transaction } from '../types'
+import { settleFee } from '../lib/fee'
+import type { FeeDisplay, Transaction } from '../types'
 
 interface Props {
   name: string
   rows: Transaction[]
-  /** Taxa de uso do cartão ainda não paga: as compras são quitadas primeiro, a taxa por último. */
+  /** Taxa de uso do cartão ainda em aberto (a calculada, sem arredondamento). */
   fee?: number
-  /** `credit`: o que a pessoa mandou a mais, que vira crédito para a próxima. */
-  onConfirm: (paidIds: string[], feePaid: boolean, credit: number) => Promise<void> | void
+  /** Regra da taxa da pessoa: embutida ou arredondada fica diluída nas compras; sem regra, a taxa é uma linha à parte. */
+  display?: FeeDisplay | null
+  /**
+   * `feePaid`: a taxa ficou toda paga. `credit`: o que sobrou de verdade, que vira crédito.
+   * `feePart`: parte da taxa que já entrou (pagamento parcial), quando ela não foi toda paga.
+   */
+  onConfirm: (paidIds: string[], feePaid: boolean, credit: number, feePart: number) => Promise<void> | void
   onCancel: () => void
 }
 
 const KIND_LABEL = { exata: 'Fecha certinho', perto: 'Chega perto', antigas: 'Pelas mais antigas' } as const
+const cents = (value: number) => Math.round(Number(value) * 100)
 
-/** Painel "Pagou um valor": o usuário digita o que a pessoa mandou e o robô sugere o que ficou pendente. */
-export default function SettleByAmount({ name, rows, fee = 0, onConfirm, onCancel }: Props) {
+/**
+ * Painel "Pagou um valor": o usuário digita o que a pessoa mandou e o robô sugere o que ficou pendente.
+ * Os valores comparados são os que a pessoa viu na cobrança: com a taxa embutida, cada compra já leva a parte dela da taxa.
+ */
+export default function SettleByAmount({ name, rows, fee = 0, display = null, onConfirm, onCancel }: Props) {
   const open = useMemo(() => rows.filter((row) => row.status !== 'paid'), [rows])
-  const rowsOwed = open.reduce((sum, row) => sum + Math.round(Number(row.amount) * 100), 0) / 100
-  const owed = (Math.round(rowsOwed * 100) + Math.round(fee * 100)) / 100
+  const plan = useMemo(() => settleFee(open.map((row) => cents(Number(row.amount))), cents(fee), display), [open, fee, display])
+  const seen = useMemo(() => new Map(open.map((row, i) => [row.id, plan.visible[i]])), [open, plan])
+  const owed = plan.owed / 100
   const [raw, setRaw] = useState('')
   const [choice, setChoice] = useState(0)
   const value = parseMoney(raw)
-  // Compras primeiro: se o valor cobre todas, o que sobra vai para a taxa.
-  const coversRows = value !== null && value > 0 && value >= rowsOwed - 0.005
-  const extra = coversRows ? Math.round((value! - rowsOwed) * 100) / 100 : 0
-  const feePaid = coversRows && fee > 0 && extra >= fee - 0.005
-  const credit = coversRows ? Math.round((extra - (feePaid ? fee : 0)) * 100) / 100 : 0
-  const options = useMemo(() => (value && !coversRows ? suggestSettlement(open.map((row) => ({ id: row.id, amount: Number(row.amount), date: row.occurred_on, group: row.installment_group })), value) : []), [open, value, coversRows])
+  const sent = value !== null && value > 0 ? cents(value) : 0
+  const coversAll = sent > 0 && sent >= plan.rowsVisible
+  const options = useMemo(() => (sent && !coversAll ? suggestSettlement(open.map((row) => ({ id: row.id, amount: (seen.get(row.id) ?? 0) / 100, date: row.occurred_on, group: row.installment_group })), sent / 100) : []), [open, seen, sent, coversAll])
   const picked = options[Math.min(choice, options.length - 1)]
-  // Pagamento parcial em que ela mandou mais do que os lançamentos escolhidos: o que sobra paga a taxa primeiro, só o resto vira crédito.
-  const surplus = picked && picked.diff < 0 ? Math.round(-picked.diff * 100) / 100 : 0
-  const partFee = fee > 0 && surplus >= fee - 0.005
-  const partCredit = Math.max(0, Math.round((surplus - (partFee ? fee : 0)) * 100) / 100)
+  const paidIds = coversAll ? open.map((row) => row.id) : picked?.paidIds ?? []
+  const result = sent ? plan.apply(new Set(paidIds.map((id) => open.findIndex((row) => row.id === id))), sent) : null
   const byId = new Map(open.map((row) => [row.id, row]))
-  const line = (row: Transaction) => `${formatDate(row.occurred_on).slice(0, 5)} ${row.description}${row.installment_count ? ` (${row.installment_number}/${row.installment_count})` : ''} · ${moneyFull(Number(row.amount))}`
+  const line = (row: Transaction) => `${formatDate(row.occurred_on).slice(0, 5)} ${row.description}${row.installment_count ? ` (${row.installment_number}/${row.installment_count})` : ''} · ${moneyFull((seen.get(row.id) ?? cents(Number(row.amount))) / 100)}`
+  const feeText = !result || plan.feeVisible <= 0 ? ''
+    : result.feePaid ? ' A taxa também fica paga.'
+      : result.feePart > 0 ? ` Da taxa, ${moneyFull(result.feePart / 100)} ${result.feePart === 1 ? 'fica paga' : 'ficam pagos'} e ${moneyFull((cents(fee) - result.feePart) / 100)} continuam pendentes.`
+        : ` A taxa (${moneyFull(cents(fee) / 100)}) continua pendente.`
+  const creditText = result && result.credit > 0 ? ` Sobram ${moneyFull(result.credit / 100)}, que ficam de crédito e descontam na próxima cobrança.` : ''
+  const confirm = () => { if (result) void onConfirm(paidIds, result.feePaid, result.credit / 100, result.feePaid ? 0 : result.feePart / 100) }
 
   return <div className="settle-panel" role="group" aria-label={`Pagou um valor, ${name}`}>
     <label className="field"><span>Quanto {name.split(/\s+/)[0]} pagou? (deve {moneyFull(owed)})</span>
       <input inputMode="decimal" placeholder="Ex.: 1600" value={raw} onChange={(event) => { setRaw(event.target.value); setChoice(0) }} aria-label="Valor pago" autoFocus /></label>
     {raw && value === null && <p className="muted">Não entendi esse valor. Digite algo como 1600 ou 1.600,50.</p>}
-    {coversRows && <>
-      <p>Cobre as compras: {open.length} {open.length === 1 ? 'lançamento vira pago' : 'lançamentos viram pagos'}.
-        {fee > 0 ? feePaid ? ' A taxa também fica paga.' : ` A taxa (${moneyFull(fee)}) continua pendente${extra > 0 ? `: os ${moneyFull(extra)} que sobram não cobrem ela toda` : ''}.` : ''}
-        {credit > 0.004 && (feePaid || !fee) ? ` Sobram ${moneyFull(credit)}, que ficam de crédito e descontam na próxima cobrança.` : ''}</p>
+    {display && plan.feeVisible > 0 && raw && <p className="muted">A taxa de {name.split(/\s+/)[0]} é {display.mode === 'rounded' ? 'arredondada' : 'embutida'}: cada compra conta com a parte dela da taxa, como na cobrança.</p>}
+    {coversAll && result && <>
+      <p>Cobre as compras: {open.length} {open.length === 1 ? 'lançamento vira pago' : 'lançamentos viram pagos'}.{feeText}{creditText}</p>
       <div className="button-row">
-        <button className="primary-button" onClick={() => void onConfirm(open.map((row) => row.id), feePaid, credit > 0.004 && (feePaid || !fee) ? credit : 0)}>Marcar como pago</button>
+        <button className="primary-button" onClick={confirm}>Marcar como pago</button>
         <button className="text-button" onClick={onCancel}>Cancelar</button>
       </div>
     </>}
-    {!coversRows && picked && value !== null && <>
-      {fee > 0 && !partFee && <p className="muted">A taxa ({moneyFull(fee)}) fica pendente: as compras vêm primeiro.</p>}
-      {partFee && <p className="muted">O que ela mandou a mais cobre a taxa ({moneyFull(fee)}): a taxa fica paga.</p>}
+    {!coversAll && picked && result && <>
       {picked.leftIds.length === 0
-        ? <p>Cobre tudo: {open.length} {open.length === 1 ? 'lançamento' : 'lançamentos'} viram pagos{partCredit > 0.004 ? ` e sobram ${moneyFull(partCredit)} de crédito` : ''}.</p>
+        ? <p>Cobre tudo: {open.length} {open.length === 1 ? 'lançamento vira pago' : 'lançamentos viram pagos'}.{feeText}{creditText}</p>
         : <>
-          <p>Faltam <b>{moneyFull(owed - value)}</b>. Achei estes para ficarem pendentes:</p>
+          <p>Faltam <b>{moneyFull(Math.max(0, plan.owed - sent) / 100)}</b>. Achei estes para ficarem pendentes:</p>
           <div className="settle-options" role="radiogroup" aria-label="Sugestões do robô">
             {options.map((option, index) => <label key={index} className={`settle-option${index === choice ? ' on' : ''}`}>
               <input type="radio" name="settle" checked={index === choice} onChange={() => setChoice(index)} />
@@ -65,13 +74,15 @@ export default function SettleByAmount({ name, rows, fee = 0, onConfirm, onCance
                 <small>{option.leftIds.map((id) => byId.get(id)).filter((row): row is Transaction => !!row).map(line).join(' | ')}</small></span>
             </label>)}
           </div>
-          {picked.diff !== 0 && <p className="settle-diff" role="alert">A conta não fecha: os lançamentos pagos somam {moneyFull(picked.paidTotal)} e {name.split(/\s+/)[0]} mandou {moneyFull(value)}. {picked.diff > 0 ? `Diferença de ${moneyFull(picked.diff)} a mais marcada como paga.` : `Sobram ${moneyFull(surplus)}${partFee ? `: ${moneyFull(fee)} pagam a taxa` : ''}${partCredit > 0.004 ? `${partFee ? ' e' : ':'} ${moneyFull(partCredit)} ficam de crédito` : ''}.`} Confirma assim mesmo?</p>}
+          <p className="muted">{picked.paidIds.length} {picked.paidIds.length === 1 ? 'lançamento vira pago' : 'lançamentos viram pagos'}.{feeText}{creditText}</p>
+          {picked.diff > 0 && <p className="settle-diff" role="alert">A conta não fecha: os lançamentos pagos somam {moneyFull(picked.paidTotal)} e {name.split(/\s+/)[0]} mandou {moneyFull(sent / 100)}. Diferença de {moneyFull(picked.diff)} a mais marcada como paga. Confirma assim mesmo?</p>}
+          {picked.diff < 0 && <p className="settle-diff" role="alert">A conta não fecha: os lançamentos pagos somam {moneyFull(picked.paidTotal)} e {name.split(/\s+/)[0]} mandou {moneyFull(sent / 100)}. Sobram {moneyFull(-picked.diff)}.{result.credit > 0 ? '' : ' Eles vão para a taxa.'} Confirma assim mesmo?</p>}
         </>}
       <div className="button-row">
-        <button className="primary-button" onClick={() => void onConfirm(picked.paidIds, partFee, partCredit > 0.004 ? partCredit : 0)}>{picked.diff !== 0 ? 'Confirmar com a diferença' : `Marcar ${picked.paidIds.length} como ${picked.paidIds.length === 1 ? 'pago' : 'pagos'}`}</button>
+        <button className="primary-button" onClick={confirm}>{picked.diff !== 0 ? 'Confirmar com a diferença' : `Marcar ${picked.paidIds.length} como ${picked.paidIds.length === 1 ? 'pago' : 'pagos'}`}</button>
         <button className="text-button" onClick={onCancel}>Cancelar</button>
       </div>
     </>}
-    {!coversRows && !picked && <div className="button-row"><button className="text-button" onClick={onCancel}>Cancelar</button></div>}
+    {!coversAll && !picked && <div className="button-row"><button className="text-button" onClick={onCancel}>Cancelar</button></div>}
   </div>
 }
