@@ -31,6 +31,10 @@ export default function SettleByAmount({ name, rows, fee = 0, onConfirm, onCance
   const credit = coversRows ? Math.round((extra - (feePaid ? fee : 0)) * 100) / 100 : 0
   const options = useMemo(() => (value && !coversRows ? suggestSettlement(open.map((row) => ({ id: row.id, amount: Number(row.amount), date: row.occurred_on, group: row.installment_group })), value) : []), [open, value, coversRows])
   const picked = options[Math.min(choice, options.length - 1)]
+  // Pagamento parcial em que ela mandou mais do que os lançamentos escolhidos: o que sobra paga a taxa primeiro, só o resto vira crédito.
+  const surplus = picked && picked.diff < 0 ? Math.round(-picked.diff * 100) / 100 : 0
+  const partFee = fee > 0 && surplus >= fee - 0.005
+  const partCredit = Math.max(0, Math.round((surplus - (partFee ? fee : 0)) * 100) / 100)
   const byId = new Map(open.map((row) => [row.id, row]))
   const line = (row: Transaction) => `${formatDate(row.occurred_on).slice(0, 5)} ${row.description}${row.installment_count ? ` (${row.installment_number}/${row.installment_count})` : ''} · ${moneyFull(Number(row.amount))}`
 
@@ -48,9 +52,10 @@ export default function SettleByAmount({ name, rows, fee = 0, onConfirm, onCance
       </div>
     </>}
     {!coversRows && picked && value !== null && <>
-      {fee > 0 && <p className="muted">A taxa ({moneyFull(fee)}) fica pendente: as compras vêm primeiro.</p>}
+      {fee > 0 && !partFee && <p className="muted">A taxa ({moneyFull(fee)}) fica pendente: as compras vêm primeiro.</p>}
+      {partFee && <p className="muted">O que ela mandou a mais cobre a taxa ({moneyFull(fee)}): a taxa fica paga.</p>}
       {picked.leftIds.length === 0
-        ? <p>Cobre tudo: {open.length} {open.length === 1 ? 'lançamento' : 'lançamentos'} viram pagos{picked.diff < 0 ? ` e sobram ${moneyFull(-picked.diff)} de crédito` : ''}.</p>
+        ? <p>Cobre tudo: {open.length} {open.length === 1 ? 'lançamento' : 'lançamentos'} viram pagos{partCredit > 0.004 ? ` e sobram ${moneyFull(partCredit)} de crédito` : ''}.</p>
         : <>
           <p>Faltam <b>{moneyFull(owed - value)}</b>. Achei estes para ficarem pendentes:</p>
           <div className="settle-options" role="radiogroup" aria-label="Sugestões do robô">
@@ -60,10 +65,10 @@ export default function SettleByAmount({ name, rows, fee = 0, onConfirm, onCance
                 <small>{option.leftIds.map((id) => byId.get(id)).filter((row): row is Transaction => !!row).map(line).join(' | ')}</small></span>
             </label>)}
           </div>
-          {picked.diff !== 0 && <p className="settle-diff" role="alert">A conta não fecha: os lançamentos pagos somam {moneyFull(picked.paidTotal)} e {name.split(/\s+/)[0]} mandou {moneyFull(value)}. Diferença de {moneyFull(Math.abs(picked.diff))} {picked.diff > 0 ? 'a mais marcada como paga' : 'a menos, que fica como crédito'}. Confirma assim mesmo?</p>}
+          {picked.diff !== 0 && <p className="settle-diff" role="alert">A conta não fecha: os lançamentos pagos somam {moneyFull(picked.paidTotal)} e {name.split(/\s+/)[0]} mandou {moneyFull(value)}. {picked.diff > 0 ? `Diferença de ${moneyFull(picked.diff)} a mais marcada como paga.` : `Sobram ${moneyFull(surplus)}${partFee ? `: ${moneyFull(fee)} pagam a taxa` : ''}${partCredit > 0.004 ? `${partFee ? ' e' : ':'} ${moneyFull(partCredit)} ficam de crédito` : ''}.`} Confirma assim mesmo?</p>}
         </>}
       <div className="button-row">
-        <button className="primary-button" onClick={() => void onConfirm(picked.paidIds, false, picked.diff < 0 ? Math.round(-picked.diff * 100) / 100 : 0)}>{picked.diff !== 0 ? 'Confirmar com a diferença' : `Marcar ${picked.paidIds.length} como ${picked.paidIds.length === 1 ? 'pago' : 'pagos'}`}</button>
+        <button className="primary-button" onClick={() => void onConfirm(picked.paidIds, partFee, partCredit > 0.004 ? partCredit : 0)}>{picked.diff !== 0 ? 'Confirmar com a diferença' : `Marcar ${picked.paidIds.length} como ${picked.paidIds.length === 1 ? 'pago' : 'pagos'}`}</button>
         <button className="text-button" onClick={onCancel}>Cancelar</button>
       </div>
     </>}
