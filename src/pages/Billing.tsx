@@ -10,7 +10,7 @@ import type { LocalSource } from '../services/localSource'
 import SettledModal from '../components/SettledModal'
 import { invoiceOptions } from '../components/InvoiceOptions'
 import { settledIds, settledMessage, settledSummary } from '../lib/settled'
-import { addFeeReceived, chargeCents, displayOf, feeLine, feeSplitFor, markFee, personFee, spendByPerson, visibleFee, type FeeAction } from '../lib/fee'
+import { addFeeReceived, removeFeeReceived, settleFee, chargeCents, displayOf, feeLine, feeSplitFor, markFee, personFee, spendByPerson, visibleFee, type FeeAction } from '../lib/fee'
 import { billsByPerson, buildGroupMessage, buildMessage, type FeeCharge, type PersonBill } from '../lib/billing'
 import { hasReceiving, pixCode, readReceiving } from '../lib/receiving'
 import { useSettings } from '../lib/settings'
@@ -163,11 +163,53 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
   // Cada lançamento em "Ver detalhes": tocar abre Marcar como pago / Desconsiderar pago e Editar.
   const [rowOpen, setRowOpen] = useState<string | null>(null)
   const [editingRow, setEditingRow] = useState<Transaction | null>(null)
-  async function toggleRow(row: Transaction) {
+  // Taxa embutida ou arredondada: cada compra em aberto aparece com a parte dela da taxa, como na cobrança.
+  function embeddedPlan(bill: PersonBill) {
+    const display = displayFor(bill.name)
+    const fee = feeDue.get(bill.name) ?? 0
+    const open = bill.rows.filter((row) => row.status !== 'paid')
+    if (!display || fee <= 0 || !open.length) return null
+    const plan = settleFee(open.map((row) => Math.round(Number(row.amount) * 100)), Math.round(fee * 100), display)
+    return { plan, open, seen: new Map(open.map((row, i) => [row.id, plan.visible[i]])) }
+  }
+
+  async function recordFeePart(name: string, feePart: number) {
+    let left = Math.round(feePart * 100)
+    for (const block of feeBlocks) {
+      const share = block.split?.shares.find((item) => item.name === name && !item.paid && !item.waived && item.share > 0)
+      if (!share || !block.split || left <= 0) continue
+      const part = Math.min(left, Math.round(share.share * 100))
+      await source.saveFee(addFeeReceived(block.split.fee, name, part / 100, share.share + share.received))
+      left -= part
+    }
+  }
+
+  async function toggleRow(bill: PersonBill, row: Transaction) {
     const next = row.status === 'paid' ? 'pending' : 'paid'
+    const before = feeBlocks.map((block) => block.split?.fee).filter((fee): fee is CardFee => !!fee)
     try {
-      await source.setStatusMany([row.id], next); await onChanged(); setRowOpen(null)
-      setFeeUndo({ text: next === 'paid' ? `“${row.description}” marcado como pago.` : `“${row.description}” voltou a ficar pendente.`, restore: () => source.setStatusMany([row.id], row.status) })
+      await source.setStatusMany([row.id], next)
+      const display = displayFor(bill.name)
+      if (next === 'paid') {
+        // Pagou esta compra com a taxa embutida: a parte da taxa dela também entra.
+        const found = embeddedPlan(bill)
+        const i = found ? found.open.findIndex((item) => item.id === row.id) : -1
+        if (found && i >= 0) {
+          const result = found.plan.apply(new Set([i]), found.plan.visible[i])
+          if (result.feePaid) await payFees(bill.name)
+          else if (result.feePart > 0) await recordFeePart(bill.name, result.feePart / 100)
+        }
+      } else if (display) {
+        // Voltou a pendente: a parte da taxa desta compra volta a ficar em aberto.
+        const block = feeBlocks.find((item) => item.split && item.split.fee.invoice_id === row.invoice_id && item.split.shares.some((share) => share.name === bill.name))
+        const share = block?.split?.shares.find((item) => item.name === bill.name)
+        if (block?.split && share && !share.waived && share.spend > 0) {
+          const full = share.paid ? share.share : share.share + share.received
+          await source.saveFee(removeFeeReceived(block.split.fee, bill.name, Math.ceil((full * Number(row.amount) / share.spend) * 100 - 1e-6) / 100, full))
+        }
+      }
+      await loadFees(); await onChanged(); setRowOpen(null)
+      setFeeUndo({ text: next === 'paid' ? `“${row.description}” marcado como pago.` : `“${row.description}” voltou a ficar pendente.`, restore: async () => { await source.setStatusMany([row.id], row.status); for (const fee of before) await source.saveFee(fee); await loadFees() } })
     } catch (cause) { notify('error', messageOf(cause)) }
   }
   const openInvoices = new Set(transactions.filter((row) => row.status !== 'paid').map((row) => row.invoice_id)).size
@@ -289,14 +331,7 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
       if (feePaid) await payFees(bill.name)
       else if (feePart > 0.004) {
         // Parte da taxa que entrou junto com as compras (taxa embutida) ou com a sobra: abate fatura por fatura.
-        let left = Math.round(feePart * 100)
-        for (const block of feeBlocks) {
-          const share = block.split?.shares.find((item) => item.name === bill.name && !item.paid && !item.waived && item.share > 0)
-          if (!share || !block.split || left <= 0) continue
-          const part = Math.min(left, Math.round(share.share * 100))
-          await source.saveFee(addFeeReceived(block.split.fee, bill.name, part / 100, share.share + share.received))
-          left -= part
-        }
+        await recordFeePart(bill.name, feePart)
         await loadFees()
       }
       if (credit > 0.004) await source.addCredit(bill.name, credit, `Pagou a mais em ${scopeLabel}`)
@@ -420,15 +455,15 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
               </div>
             })()}
             {paying === bill.name && <SettleByAmount name={bill.name} rows={bill.rows} fee={feeDue.get(bill.name) ?? 0} display={displayFor(bill.name)} onConfirm={(ids, feePaid, credit, feePart) => settleSome(bill, ids, feePaid, credit, feePart)} onCancel={() => setPaying(null)} />}
-            {expanded && <ul className="bill-rows">{bill.rows.map((row) => <li key={row.id} className={`${row.status === 'paid' ? 'done' : ''} tappable${rowOpen === row.id ? ' open' : ''}`}>
+            {expanded && (() => { const seen = embeddedPlan(bill)?.seen; return <ul className="bill-rows">{bill.rows.map((row) => <li key={row.id} className={`${row.status === 'paid' ? 'done' : ''} tappable${rowOpen === row.id ? ' open' : ''}`}>
               <button className="bill-row-main" aria-expanded={rowOpen === row.id} onClick={() => setRowOpen(rowOpen === row.id ? null : row.id)}>
-                <span>{formatDate(row.occurred_on).slice(0, 5)}</span><span className="grow">{row.description}{row.installment_count ? ` (${row.installment_number}/${row.installment_count})` : ''}</span><span className="muted">{row.category?.name ?? ''}</span><b>{money(Number(row.amount))}</b>
+                <span>{formatDate(row.occurred_on).slice(0, 5)}</span><span className="grow">{row.description}{row.installment_count ? ` (${row.installment_number}/${row.installment_count})` : ''}</span><span className="muted">{row.category?.name ?? ''}</span><b title={seen?.has(row.id) ? `${money(Number(row.amount))} + parte da taxa` : undefined}>{money(seen?.has(row.id) ? seen.get(row.id)! / 100 : Number(row.amount))}</b>
               </button>
               {rowOpen === row.id && <div className="bill-row-actions">
-                <button className="secondary-button" onClick={() => void toggleRow(row)}>{row.status === 'paid' ? <><Icon name="undo" size={15} />Desconsiderar pago</> : <><Icon name="check" size={15} />Marcar como pago</>}</button>
+                <button className="secondary-button" onClick={() => void toggleRow(bill, row)}>{row.status === 'paid' ? <><Icon name="undo" size={15} />Desconsiderar pago</> : <><Icon name="check" size={15} />Marcar como pago</>}</button>
                 {local && <button className="text-button" onClick={() => { setEditingRow(row); setRowOpen(null) }}>Editar</button>}
               </div>}
-            </li>)}</ul>}
+            </li>)}</ul> })()}
           </article>
         })}
       </section>

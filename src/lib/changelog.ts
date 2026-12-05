@@ -3,10 +3,18 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 72, date: '2026-12-05', title: 'Taxa embutida compra por compra',
+    items: [
+      'Com a taxa embutida ou arredondada, “Ver detalhes” mostra cada compra com a parte dela da taxa, igual à cobrança.',
+      'Marcar uma compra como paga paga também a parte da taxa dela; desconsiderar o pago devolve essa parte para o que falta.',
+    ],
+  },
+  {
     n: 71, date: '2026-12-04', title: 'Atualização que não trava',
     items: [
       'Quando o GitHub recusa a consulta de versões (acontece na rede do celular, que divide o endereço com muita gente), o app procura a versão nova por outro caminho.',
       'Se mesmo assim não der, o aviso tem “Baixar pelo navegador”, que abre a página da versão mais nova.',
+      'Mais › Dados e backup mostra a versão instalada.',
     ],
   },
   {
