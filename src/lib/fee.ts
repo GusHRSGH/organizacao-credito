@@ -231,3 +231,13 @@ export function settleFee(raw: number[], fee: number, display: FeeDisplay | null
     },
   }
 }
+
+/** Tira parte da taxa já paga (um lançamento com a taxa embutida voltou a ficar pendente). `full` é a parte toda da pessoa. */
+export function removeFeeReceived(fee: CardFee, name: string, amount: number, full: number): CardFee {
+  const before = fee.paid.includes(name) ? cents(full) : cents(fee.received?.[name] ?? 0)
+  const left = Math.max(0, before - cents(amount))
+  const received = { ...(fee.received ?? {}) }
+  if (left > 0) received[name] = left / 100
+  else delete received[name]
+  return { ...fee, paid: fee.paid.filter((n) => n !== name), received }
+}
