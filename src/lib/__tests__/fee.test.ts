@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addFeeReceived, feeFor, feeLine, markFee, personFee, settleFee, splitFee, visibleFee } from '../fee'
-import type { CardFee, Invoice } from '../../types'
+import { addFeeReceived, chargeCents, feeFor, feeLine, feeSplitFor, markFee, personFee, settleFee, splitFee, visibleFee } from '../fee'
+import type { CardFee, Invoice, Transaction } from '../../types'
 
 const fee = (patch: Partial<CardFee> = {}): CardFee => ({ invoice_id: 'i1', name: 'Taxa teste', mode: 'fixed', value: 50, excluded: [], overrides: {}, paid: [], ...patch })
 const spend = new Map([['Ana', 1200], ['Bia', 800]])
@@ -179,5 +179,30 @@ describe('pagou um valor pela regra da taxa', () => {
     const done = addFeeReceived(part, 'Lu', 6, 10)
     expect(done.paid).toEqual(['Lu'])
     expect(done.received).toEqual({})
+  })
+})
+
+describe('taxa embutida segue cada compra', () => {
+  // Caso real da Rosangela: Pix e Shopee pagos, Sushi e Sorvete em aberto, taxa embutida de 14,52.
+  const invoices = [{ id: 'dez', period: '2026-12-01' }] as Invoice[]
+  const row = (id: string, amount: number, status: 'paid' | 'pending') => ({ id, invoice_id: 'dez', amount, status, person: { name: 'Rosangela' } }) as unknown as Transaction
+  const rows = [row('pix', 139.88, 'paid'), row('shopee', 86.38, 'paid'), row('sushi', 100.27, 'pending'), row('sorvete', 36.40, 'pending')]
+  const fee = { invoice_id: 'dez', name: 'Taxa', mode: 'fixed' as const, value: 14.52, excluded: [], overrides: {}, paid: [], display: { Rosangela: { mode: 'embedded' as const, style: 'spread' as const } } }
+
+  it('o que falta da taxa é só a parte das compras em aberto', () => {
+    const share = feeSplitFor('dez', invoices, [fee], rows)!.shares[0]
+    expect(share.share).toBe(5.47)
+    expect(share.received).toBe(9.05)
+    expect(chargeCents(13667, 547, fee.display.Rosangela)).toBe(14214)
+  })
+
+  it('com tudo pago a taxa embutida fica paga junto', () => {
+    const share = feeSplitFor('dez', invoices, [fee], rows.map((item) => ({ ...item, status: 'paid' })) as Transaction[])!.shares[0]
+    expect(share.paid).toBe(true)
+  })
+
+  it('à vista não muda: a taxa segue inteira até ser paga', () => {
+    const plain = { ...fee, display: {} }
+    expect(feeSplitFor('dez', invoices, [plain], rows)!.shares[0].share).toBe(14.52)
   })
 })
