@@ -7,6 +7,7 @@ export const ENTRIES: ChangelogEntry[] = [
     items: [
       'Quando o GitHub recusa a consulta de versões (acontece na rede do celular, que divide o endereço com muita gente), o app procura a versão nova por outro caminho.',
       'Se mesmo assim não der, o aviso tem “Baixar pelo navegador”, que abre a página da versão mais nova.',
+      'Mais › Dados e backup mostra a versão instalada.',
     ],
   },
   {

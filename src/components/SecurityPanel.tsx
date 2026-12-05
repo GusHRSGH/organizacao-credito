@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { App } from '@capacitor/app'
 import { Icon } from './Icon'
 import { authenticate, lockAvailable, lockEnabled, setLockEnabled } from '../lib/lock'
 import { isNative } from '../lib/native'
@@ -27,6 +28,8 @@ export default function SecurityPanel({ notify }: { notify: (kind: 'notice' | 'e
 
 /** Botão para procurar uma versão nova do app agora. */
 export function UpdatePanel({ onCheck }: { onCheck: () => void }) {
+  const [version, setVersion] = useState('')
+  useEffect(() => { if (isNative) void App.getInfo().then((info) => setVersion(info.version)).catch(() => setVersion('')) }, [])
   if (!isNative) return null
-  return <Panel title="Atualização do app" subtitle="O app procura versões novas sozinho a cada poucas horas."><div className="button-row"><button className="secondary-button" onClick={onCheck}><Icon name="download" size={16} />Procurar atualização agora</button></div></Panel>
+  return <Panel title="Atualização do app" subtitle={`${version ? `Você está na versão ${version}. ` : ''}O app procura versões novas sozinho a cada poucas horas.`}><div className="button-row"><button className="secondary-button" onClick={onCheck}><Icon name="download" size={16} />Procurar atualização agora</button></div></Panel>
 }
