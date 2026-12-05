@@ -104,8 +104,20 @@ export function feeFor(invoiceId: string, invoices: Invoice[], fees: CardFee[]):
 export function feeSplitFor(invoiceId: string, invoices: Invoice[], fees: CardFee[], rows: Transaction[]): FeeSplit | null {
   const found = feeFor(invoiceId, invoices, fees)
   if (!found || !(found.fee.value > 0)) return null
-  const { shares, total } = splitFee(found.fee, spendByPerson(rows.filter((row) => row.invoice_id === invoiceId)))
-  return { fee: found.fee, shares, total, inherited: found.inherited }
+  const own = rows.filter((row) => row.invoice_id === invoiceId)
+  const { shares, total } = splitFee(found.fee, spendByPerson(own))
+  // Taxa embutida ou arredondada: cada compra carrega a parte fixa dela da taxa. Compra paga levou a parte dela junto,
+  // então o que falta da taxa é só a parte das compras em aberto (não depende da ordem em que foram marcadas).
+  const open = spendByPerson(own.filter((row) => row.status !== 'paid'))
+  const adjusted = shares.map((share) => {
+    if (share.paid || share.waived || !displayOf(found.fee, share.name)) return share
+    const full = cents(share.share) + cents(share.received)
+    if (full <= 0 || share.spend <= 0) return share
+    const due = Math.min(full, Math.round((full * cents(open.get(share.name) ?? 0)) / cents(share.spend)))
+    if (due <= 0) return { ...share, share: full / 100, received: 0, paid: true }
+    return { ...share, share: due / 100, received: (full - due) / 100 }
+  })
+  return { fee: found.fee, shares: adjusted, total, inherited: found.inherited }
 }
 
 /** Texto da linha da taxa na cobrança, com a conta. */

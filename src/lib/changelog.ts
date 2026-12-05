@@ -3,6 +3,13 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 73, date: '2026-12-05', title: 'Taxa embutida que sempre fecha',
+    items: [
+      'Na taxa embutida ou arredondada, cada compra carrega a parte fixa dela da taxa. Compra paga já levou a parte dela; o que falta é só a parte das compras em aberto.',
+      'Não importa a ordem nem quando as compras foram marcadas: o valor devido fica igual ao da mensagem que a pessoa recebeu.',
+    ],
+  },
+  {
     n: 72, date: '2026-12-05', title: 'Taxa embutida compra por compra',
     items: [
       'Com a taxa embutida ou arredondada, “Ver detalhes” mostra cada compra com a parte dela da taxa, igual à cobrança.',

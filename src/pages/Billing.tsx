@@ -190,16 +190,8 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
     try {
       await source.setStatusMany([row.id], next)
       const display = displayFor(bill.name)
-      if (next === 'paid') {
-        // Pagou esta compra com a taxa embutida: a parte da taxa dela também entra.
-        const found = embeddedPlan(bill)
-        const i = found ? found.open.findIndex((item) => item.id === row.id) : -1
-        if (found && i >= 0) {
-          const result = found.plan.apply(new Set([i]), found.plan.visible[i])
-          if (result.feePaid) await payFees(bill.name)
-          else if (result.feePart > 0) await recordFeePart(bill.name, result.feePart / 100)
-        }
-      } else if (display) {
+      // Taxa embutida: a parte da taxa de cada compra segue a compra sozinha (paga junto, volta junto).
+      if (next === 'pending' && display) {
         // Voltou a pendente: a parte da taxa desta compra volta a ficar em aberto.
         const block = feeBlocks.find((item) => item.split && item.split.fee.invoice_id === row.invoice_id && item.split.shares.some((share) => share.name === bill.name))
         const share = block?.split?.shares.find((item) => item.name === bill.name)
@@ -329,7 +321,7 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
     try {
       if (ids.length) await source.setStatusMany(ids, 'paid')
       if (feePaid) await payFees(bill.name)
-      else if (feePart > 0.004) {
+      else if (feePart > 0.004 && !displayFor(bill.name)) {
         // Parte da taxa que entrou junto com as compras (taxa embutida) ou com a sobra: abate fatura por fatura.
         await recordFeePart(bill.name, feePart)
         await loadFees()
