@@ -273,7 +273,7 @@ export default function Invoices({ source, invoices, transactions, history, sett
         onDelete={(row) => { if (local) void run(() => removeWithUndo([row.id], `Excluído: ${row.description}.`)); else if (window.confirm('Excluir este lançamento?')) void run(() => source.removeTransaction(row.id)) }} />
     </section>
 
-    {editing && local && <EditDialog row={editing} group={editing.installment_group ? transactions.filter((row) => row.installment_group === editing.installment_group) : [editing]} local={local} people={people} categories={categories} onClose={() => setEditing(null)} onSaved={onChanged} notify={notify} />}
+    {editing && local && <EditDialog row={editing} group={editing.installment_group ? transactions.filter((row) => row.installment_group === editing.installment_group) : [editing]} local={local} invoices={invoices} people={people} categories={categories} onClose={() => setEditing(null)} onSaved={onChanged} notify={notify} />}
     {undo && <div className="snackbar" role="status"><span>{undo.text}</span><button className="text-button" onClick={() => void undoRemoval()}><Icon name="undo" size={15} />Desfazer</button></div>}
   </>
 }

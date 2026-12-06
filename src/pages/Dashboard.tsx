@@ -6,7 +6,7 @@ import WatchPanels from '../components/WatchPanels'
 import ForecastPanel from '../components/ForecastPanel'
 import type { Subscription } from '../lib/watch'
 import { EmptyState, Hero, Metric, PageHeading, Panel } from '../components/ui'
-import { money, pct, signedMoney } from '../lib/format'
+import { formatDate, money, pct, signedMoney } from '../lib/format'
 import { categoryToken, personToken, type DrillFilter } from '../lib/drill'
 import { shortPeriodLabel } from '../services/installments'
 import { useInsightVisible } from '../lib/prefs'
@@ -20,7 +20,7 @@ import { invoiceOptions } from '../components/InvoiceOptions'
 import SettledBar from '../components/SettledBar'
 import { unifiedDebts, type Everything } from '../lib/unified'
 import { limitUse } from '../lib/limit'
-import { readCard } from '../lib/card'
+import { closingDate, dueDate, invoiceStage, readCard } from '../lib/card'
 
 interface Props {
   invoices: Invoice[]
@@ -78,6 +78,10 @@ export default function Dashboard({ invoices, transactions, focusId, compareId, 
     </>
   }
 
+  // Fatura fechada (do fechamento até o vencimento): os valores em aberto ficam em amarelo.
+  const card = readCard()
+  const stageKind = focus ? invoiceStage(focus.period, card, new Date().toLocaleDateString('sv-SE')) : null
+  const stage = stageKind && card && focus ? { closed: stageKind === 'closed', text: stageKind === 'open' ? `Aberta · fecha ${formatDate(closingDate(focus.period, card)).slice(0, 5)}` : stageKind === 'closed' ? `Fechada · vence ${formatDate(dueDate(focus.period, card)).slice(0, 5)}` : 'Vencida' } : null
   if (!advanced) {
     // Modo simples: o total do mês, quanto falta receber e quem deve, com atalho para cobrar.
     const split = feeSplitFor(focusId, invoices, fees, transactions)
@@ -91,14 +95,14 @@ export default function Dashboard({ invoices, transactions, focusId, compareId, 
           <select value={focusId} onChange={(event) => onFocus(event.target.value)} aria-label="Fatura">{invoiceOptions(invoices, settled)}</select></label>
       </PageHeading>
       {settled.has(focusId) && onRemove && <SettledBar onRemove={() => onRemove(focusId)} />}
-      <section className="metric-grid simple-home">
-        <Hero label={focus?.label ?? '—'} total={money(data.a.total)} count={data.a.count} paid={money(data.a.paid)} pending={money(data.a.pending)} paidShare={data.a.total ? data.a.paid / data.a.total : 0} onPending={() => onDrill({ invoiceId: focusId, status: 'pending' })} />
+      <section className={`metric-grid simple-home${stage?.closed ? ' stage-closed' : ''}`}>
+        <Hero label={focus?.label ?? '—'} total={money(data.a.total)} count={data.a.count} paid={money(data.a.paid)} pending={money(data.a.pending)} paidShare={data.a.total ? data.a.paid / data.a.total : 0} onPending={() => onDrill({ invoiceId: focusId, status: 'pending' })} stage={stage} />
         {unified
           ? <Metric icon="clock" label={`Falta receber em ${focus ? shortPeriodLabel(focus.period) : ''} (todas as carteiras)`} value={money(unified.total)} tone={unified.total > 0 ? 'bad' : 'good'} foot={unified.total > 0 ? `${money(toReceive)} nesta carteira · ${unified.people.length} ${unified.people.length === 1 ? 'pessoa deve' : 'pessoas devem'}` : 'Todo mundo em dia'} />
           : <Metric icon="clock" label="Falta receber" value={money(toReceive)} tone={toReceive > 0 ? 'bad' : 'good'} foot={debtors.length ? `${debtors.length} ${debtors.length === 1 ? 'pessoa deve' : 'pessoas devem'}` : 'Todo mundo em dia'} />}
       </section>
       {limitBox}
-      <Panel tour="dash-people" icon="users" title="Quem deve" subtitle={focus?.label}>
+      <Panel tour="dash-people" icon="users" title="Quem deve" subtitle={focus?.label} className={stage?.closed ? 'stage-closed' : undefined}>
         {debtors.length ? <ul className="debtor-list">{debtors.map((row) => <li key={row.name}>
           <span className="avatar">{row.name[0]?.toUpperCase()}</span><b className="grow">{row.name}</b><span className="neg">{money(row.value)}</span>
           <button className="secondary-button" onClick={() => onGo('billing')}>Cobrar</button>
@@ -129,7 +133,7 @@ export default function Dashboard({ invoices, transactions, focusId, compareId, 
     {settled.has(focusId) && onRemove && <SettledBar onRemove={() => onRemove(focusId)} />}
 
     <section className="metric-grid">
-      <Hero label={labelA} total={money(data.a.total)} count={data.a.count} paid={money(data.a.paid)} pending={money(data.a.pending)} paidShare={data.a.total ? data.a.paid / data.a.total : 0} onPending={() => onDrill({ invoiceId: focusId, status: 'pending' })}
+      <Hero label={labelA} total={money(data.a.total)} count={data.a.count} paid={money(data.a.paid)} pending={money(data.a.pending)} paidShare={data.a.total ? data.a.paid / data.a.total : 0} onPending={() => onDrill({ invoiceId: focusId, status: 'pending' })} stage={stage}
         badge={change === null ? undefined : { text: `${change > 0 ? '+' : ''}${pct(change)} vs ${shortPeriodLabel(other!.period)}`, tone: changeTone === 'bad' ? 'bad' : changeTone === 'good' ? 'good' : 'flat', trend: change > 0 ? 'trend-up' : 'trend-down' }} />
       <Metric icon="receipt" label={other ? `Total · ${labelB}` : 'Comparação'} value={other ? money(data.b.total) : '—'} foot={other ? `${data.b.count} lançamentos` : 'Escolha um mês para comparar'} />
       <Metric icon={change !== null && change < 0 ? 'trend-down' : 'trend-up'} label="Diferença entre os meses" value={other ? signedMoney(data.a.total - data.b.total) : '—'} tone={changeTone} foot={change === null ? undefined : `${change > 0 ? '+' : ''}${pct(change)} em relação a ${shortPeriodLabel(other!.period)}`} />

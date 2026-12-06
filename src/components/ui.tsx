@@ -16,9 +16,9 @@ export function Metric({ label, value, foot, tone, icon }: { label: string; valu
   return <article className="metric-card"><div className="metric-label">{icon && <span className={`metric-icon ${tone ?? ''}`}><Icon name={icon} size={16} /></span>}{label}</div><div className={`metric-value ${tone === 'bad' ? 'neg' : tone === 'good' ? 'pos' : ''}`}>{value}</div>{foot && <div className={`metric-foot ${tone === 'warning' ? 'warning' : ''}`}>{foot}</div>}</article>
 }
 
-export function Panel({ title, subtitle, children, action, icon, tour }: { title: string; subtitle?: string; children: ReactNode; action?: ReactNode; icon?: IconName; tour?: string }) {
+export function Panel({ title, subtitle, children, action, icon, tour, className }: { title: string; subtitle?: string; children: ReactNode; action?: ReactNode; icon?: IconName; tour?: string; className?: string }) {
   const [reveal, shown] = useReveal<HTMLElement>(0.04)
-  return <section ref={reveal} className={`panel rise ${shown ? 'in' : ''}`}><div className="panel-heading" data-tour={tour}>{icon && <span className="panel-icon"><Icon name={icon} size={18} /></span>}<div className="panel-title"><h2>{title}</h2>{subtitle && <p className="panel-sub">{subtitle}</p>}</div>{action}</div>{children}</section>
+  return <section ref={reveal} className={`panel rise ${shown ? 'in' : ''}${className ? ` ${className}` : ''}`}><div className="panel-heading" data-tour={tour}>{icon && <span className="panel-icon"><Icon name={icon} size={18} /></span>}<div className="panel-title"><h2>{title}</h2>{subtitle && <p className="panel-sub">{subtitle}</p>}</div>{action}</div>{children}</section>
 }
 
 export function EmptyState({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
@@ -108,16 +108,18 @@ export interface HeroProps {
   paidShare: number
   badge?: { text: string; tone: 'bad' | 'good' | 'flat'; trend: 'trend-up' | 'trend-down' }
   onPending?: () => void
+  /** Fatura fechada (entre o fechamento e o vencimento): o que falta fica em amarelo, com o vencimento. */
+  stage?: { closed: boolean; text: string } | null
 }
 
-export function Hero({ label, total, count, paid, pending, paidShare, badge, onPending }: HeroProps) {
+export function Hero({ label, total, count, paid, pending, paidShare, badge, onPending, stage }: HeroProps) {
   const share = Math.max(0, Math.min(1, paidShare))
   const clear = count === 0 || share >= 0.9999
   const [reveal, shown] = useReveal<HTMLElement>(0.1)
   return <article ref={reveal} data-tour="dash-hero" className={`hero-card reveal ${shown ? 'in' : ''}`}>
-    <div className="hero-top"><span className="hero-label">{label}</span>{badge && <span className={`hero-badge ${badge.tone}`}><Icon name={badge.trend} size={14} />{badge.text}</span>}</div>
+    <div className="hero-top"><span className="hero-label">{label}{stage && <span className={`hero-stage ${stage.closed ? 'closed' : ''}`}>{stage.text}</span>}</span>{badge && <span className={`hero-badge ${badge.tone}`}><Icon name={badge.trend} size={14} />{badge.text}</span>}</div>
     <div className="hero-kicker">{clear ? 'Tudo pago' : 'Falta pagar'}</div>
-    <div className={`hero-total ${clear ? 'clear' : ''}`}>{clear ? total : pending}</div>
+    <div className={`hero-total ${clear ? 'clear' : stage?.closed ? 'closed' : ''}`}>{clear ? total : pending}</div>
     <div className="hero-sub">{clear ? `${count} lançamentos nesta fatura` : `de ${total} · ${count} lançamentos · ${paid} já pago`}</div>
     <div className="hero-progress" role="img" aria-label={`${Math.round(share * 100)}% pago`}><i style={{ width: `${share * 100}%` }} /></div>
     <div className="hero-split"><span>{Math.round(share * 100)}% pago</span>{onPending && !clear && <button className="hero-link" onClick={onPending}>Ver o que falta pagar →</button>}</div>

@@ -1,3 +1,5 @@
+import { currentPeriod, MONTH_NAMES, periodLabel } from '../services/installments'
+import type { Invoice } from '../types'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { messageOf, money } from '../lib/format'
 import type { LocalSource } from '../services/localSource'
@@ -11,10 +13,16 @@ interface Props {
   categories: string[]
   onClose: () => void
   onSaved: () => Promise<void>
+  /** Faturas da carteira, para mudar o lançamento de fatura. */
+  invoices?: Invoice[]
   notify: (kind: 'notice' | 'error', text: string) => void
 }
 
-export default function EditDialog({ row, group, local, people, categories, onClose, onSaved, notify }: Props) {
+export default function EditDialog({ row, group, local, people, categories, onClose, onSaved, notify, invoices = [] }: Props) {
+  const startPeriod = invoices.find((item) => item.id === row.invoice_id)?.period ?? ''
+  const [period, setPeriod] = useState(startPeriod)
+  const years = (() => { const y = Number((period || currentPeriod()).slice(0, 4)); return [...new Set([y - 1, y, y + 1, y + 2, ...invoices.map((item) => Number(item.period.slice(0, 4)))])].sort() })()
+  const setMonthYear = (month: string, year: string) => setPeriod(`${year}-${month}-01`)
   const parcelado = !!row.installment_group && group.length > 1
   const [scope, setScope] = useState<'one' | 'all'>('one')
   const first = [...group].sort((a, b) => (a.installment_number ?? 0) - (b.installment_number ?? 0))[0] ?? row
@@ -47,8 +55,9 @@ export default function EditDialog({ row, group, local, people, categories, onCl
         await local.updatePurchase(row.installment_group!, { description, total: number(total), occurredOn: startDate, personName: person, categoryName: category, installmentCount: Number(count) })
         notify('notice', 'Compra atualizada e parcelas recalculadas.')
       } else {
-        await local.updateTransaction(row.id, { description, amount: number(amount), occurredOn: date, personName: person, categoryName: category })
-        notify('notice', 'Lançamento atualizado.')
+        const moved = !!period && period !== startPeriod
+        await local.updateTransaction(row.id, { description, amount: number(amount), occurredOn: date, personName: person, categoryName: category, ...(moved ? { period } : {}) })
+        notify('notice', moved ? `Lançamento atualizado e movido para a fatura de ${periodLabel(period)}.` : 'Lançamento atualizado.')
       }
       await onSaved(); onClose()
     } catch (cause) { notify('error', messageOf(cause)) } finally { setBusy(false) }
@@ -69,7 +78,14 @@ export default function EditDialog({ row, group, local, people, categories, onCl
             <label>Parcelas<input type="number" min={1} max={48} value={count} onChange={(event) => setCount(event.target.value)} required /></label>
             <label>Data da 1ª parcela<input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} required /></label></>
           : <><label>Valor (R$)<input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" required /></label>
-            <label>Data<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label></>}
+            <label>Data<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
+            {startPeriod && <div className="edit-period" role="group" aria-label="Fatura do lançamento"><span>Fatura</span>
+              <div className="edit-period-row">
+                <select aria-label="Mês da fatura" value={period.slice(5, 7)} onChange={(event) => setMonthYear(event.target.value, period.slice(0, 4))}>{MONTH_NAMES.map((name, index) => <option key={name} value={String(index + 1).padStart(2, '0')}>{name}</option>)}</select>
+                <select aria-label="Ano da fatura" value={period.slice(0, 4)} onChange={(event) => setMonthYear(period.slice(5, 7), event.target.value)}>{years.map((year) => <option key={year} value={String(year)}>{year}</option>)}</select>
+              </div>
+              {period !== startPeriod && <small className="hint">Sai de {periodLabel(startPeriod)} e vai para {periodLabel(period)}.</small>}
+            </div>}</>}
         <label>Responsável<input value={person} onChange={(event) => setPerson(event.target.value)} list="edit-people" maxLength={80} required /></label>
         <label>Categoria<input value={category} onChange={(event) => setCategory(event.target.value)} list="edit-categories" maxLength={60} required /></label>
       </div>

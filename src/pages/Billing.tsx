@@ -469,7 +469,7 @@ export default function Billing({ source, invoices, transactions, invoiceId, onI
       </li>)}</ul>
     </details>}
     {summary && shown && <SettledModal summary={summary} celebrate={shown.celebrate} onShare={() => void shareSettled()} onClose={() => setShown(null)} />}
-    {editingRow && local && <EditDialog row={editingRow} group={editingRow.installment_group ? transactions.filter((row) => row.installment_group === editingRow.installment_group) : [editingRow]} local={local} people={[...new Set(transactions.map((row) => row.person?.name).filter((name): name is string => !!name))].sort((a, b) => a.localeCompare(b, 'pt-BR'))} categories={[...new Set(transactions.map((row) => row.category?.name).filter((name): name is string => !!name))].sort((a, b) => a.localeCompare(b, 'pt-BR'))} onClose={() => setEditingRow(null)} onSaved={onChanged} notify={notify} />}
+    {editingRow && local && <EditDialog invoices={invoices} row={editingRow} group={editingRow.installment_group ? transactions.filter((row) => row.installment_group === editingRow.installment_group) : [editingRow]} local={local} people={[...new Set(transactions.map((row) => row.person?.name).filter((name): name is string => !!name))].sort((a, b) => a.localeCompare(b, 'pt-BR'))} categories={[...new Set(transactions.map((row) => row.category?.name).filter((name): name is string => !!name))].sort((a, b) => a.localeCompare(b, 'pt-BR'))} onClose={() => setEditingRow(null)} onSaved={onChanged} notify={notify} />}
     {feeUndo && <div className="snackbar" role="status"><span>{feeUndo.text}</span><button className="text-button" onClick={() => void undoFee()}><Icon name="undo" size={15} />Desfazer</button></div>}
   </>
 }

@@ -1260,3 +1260,15 @@ h1, h2, h3 { letter-spacing: -.02em; }
 .quick-recent li small{font-size:12px}
 .quick-recent li.done{opacity:.55}
 .quick-recent p{margin:0;font-size:14px}
+
+/* Fatura fechada (do fechamento ao vencimento): o que falta fica em amarelo */
+.hero-total.closed { color: var(--warn); }
+.stage-closed .neg, .stage-closed .metric-value.neg { color: var(--warn); }
+.hero-stage { margin-left: 8px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--primary-soft); color: var(--muted); white-space: nowrap; }
+.hero-stage.closed { background: var(--warn-soft); color: var(--warn); }
+
+/* Editar lançamento: mudar de fatura */
+.edit-period{display:grid;gap:6px;grid-column:1/-1}
+.edit-period>span{font-size:13px;font-weight:600;color:var(--muted)}
+.edit-period-row{display:flex;gap:8px}
+.edit-period-row select{flex:1}
