@@ -51,3 +51,12 @@ export function invoicePeriodFor(date: string, card: Card | null): string {
   }
   return addMonthsToPeriod(calendar, 2)
 }
+
+export type InvoiceStage = 'open' | 'closed' | 'overdue'
+
+/** Momento da fatura pelo cartão: aberta até o fechamento, fechada do fechamento ao vencimento, vencida depois. */
+export function invoiceStage(period: string, card: Card | null, today: string): InvoiceStage | null {
+  if (!card || !period) return null
+  if (today < closingDate(period, card)) return 'open'
+  return today <= dueDate(period, card) ? 'closed' : 'overdue'
+}

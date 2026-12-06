@@ -3,6 +3,14 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 74, date: '2026-12-06', title: 'Últimos lançamentos, fatura fechada e mudar de fatura',
+    items: [
+      'A tela Novo gasto mostra os últimos lançamentos da fatura escolhida, com quantos são e o total. Trocou o mês, a lista acompanha.',
+      'Na Visão geral, a fatura mostra se está aberta, fechada ou vencida pelo fechamento e vencimento do seu cartão. Fechada, o que falta pagar e receber fica em amarelo.',
+      'Editar lançamento agora tem o campo Fatura: escolha o mês e o ano para mover o lançamento para outra fatura.',
+    ],
+  },
+  {
     n: 73, date: '2026-12-05', title: 'Taxa embutida que sempre fecha',
     items: [
       'Na taxa embutida ou arredondada, cada compra carrega a parte fixa dela da taxa. Compra paga já levou a parte dela; o que falta é só a parte das compras em aberto.',

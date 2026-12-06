@@ -103,7 +103,7 @@ function applyImport(db: LocalData, batch: ImportInvoice[]): ImportResult {
 }
 
 /** Banco local: tudo fica neste computador, sem conta nem internet. */
-export interface TransactionPatch { description: string; amount: number; occurredOn: string; personName: string; categoryName: string }
+export interface TransactionPatch { description: string; amount: number; occurredOn: string; personName: string; categoryName: string; /** Mover para a fatura deste mês (AAAA-MM-01), na mesma carteira. */ period?: string }
 export interface PurchasePatch { description: string; total: number; occurredOn: string; personName: string; categoryName: string; installmentCount: number }
 
 function checkPatch(patch: TransactionPatch) {
@@ -477,6 +477,10 @@ export class LocalSource implements DataSource {
       row.occurred_on = patch.occurredOn
       row.person_id = ensureNamed(db.people, patch.personName)
       row.category_id = ensureNamed(db.categories, patch.categoryName)
+      if (patch.period) {
+        const current = db.invoices.find((item) => item.id === row.invoice_id)
+        if (current?.period !== patch.period) row.invoice_id = ensureInvoice(db, patch.period, current ? walletOf(current) : getActiveWallet()).id
+      }
     })
   }
 
