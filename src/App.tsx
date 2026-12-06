@@ -190,8 +190,9 @@ export default function App() {
   // Despesas fixas: ao abrir o app, lança as do mês que ainda não foram lançadas.
   useEffect(() => {
     void source.launchRecurring(currentPeriod()).then((count) => {
-      if (!count) return
+      // Recarrega sempre: a despesa fixa em aberto pode ter ido para a fatura certa pelo fechamento.
       void refresh()
+      if (!count) return
       notify('notice', count === 1 ? '1 despesa fixa lançada neste mês.' : `${count} despesas fixas lançadas.`)
     }).catch(() => undefined)
   }, [source, refresh, notify])

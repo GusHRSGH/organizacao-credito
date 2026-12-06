@@ -5,6 +5,7 @@ import type {
 import { makeBackup, validateBackup } from './backup'
 import { addMonthsToDate, addMonthsToPeriod, isValidPeriod, periodLabel, periodOfDate, splitCents } from './installments'
 import { IndexedDbPersistence, type Persistence } from './persistence'
+import { invoicePeriodFor, readCardFor } from '../lib/card'
 import { getActiveWallet, loanCharge, MAIN_WALLET, walletOf, withMain, type Loan, type Wallet } from '../lib/wallet'
 
 export const LOCAL_USER = 'local'
@@ -31,6 +32,29 @@ function ensureInvoice(db: LocalData, period: string, wallet = getActiveWallet()
   const invoice: Invoice = { id: uuid(), user_id: LOCAL_USER, period, label: periodLabel(period), status: 'open', created_at: new Date().toISOString(), ...(wallet === MAIN_WALLET ? {} : { wallet_id: wallet }) }
   db.invoices.push(invoice)
   return invoice
+}
+
+/**
+ * Lançamentos de despesas fixas ainda em aberto que estão na fatura errada pelo fechamento do cartão
+ * (lançados antes desta regra ou depois de mudar o dia): vão para a fatura certa. Pagos ficam onde estão.
+ */
+function realignRecurring(db: LocalData) {
+  const same = (a: string, b: string) => a.trim().toLocaleLowerCase('pt-BR') === b.trim().toLocaleLowerCase('pt-BR')
+  for (const item of db.recurring ?? []) {
+    if (!item.active) continue
+    const wallet = withMain(db.wallets).some((entry) => entry.id === item.wallet) ? item.wallet : MAIN_WALLET
+    const card = readCardFor(wallet)
+    if (!card) continue
+    for (const row of db.transactions) {
+      if (row.status === 'paid' || row.installment_group || !same(row.description, item.description)) continue
+      if (Math.round(Number(row.amount) * 100) !== Math.round(item.amount * 100)) continue
+      if (!same(db.people.find((person) => person.id === row.person_id)?.name ?? '', item.person)) continue
+      const invoice = db.invoices.find((entry) => entry.id === row.invoice_id)
+      if (!invoice || walletOf(invoice) !== wallet) continue
+      const right = invoicePeriodFor(row.occurred_on, card)
+      if (invoice.period !== right) row.invoice_id = ensureInvoice(db, right, wallet).id
+    }
+  }
 }
 
 function ensureNamed(list: Person[] | Category[], name: string): string | null {
@@ -242,13 +266,15 @@ export class LocalSource implements DataSource {
         if (!invoice || invoice.period < from || walletOf(invoice) !== wallet) continue
         if (row.status === 'paid' || row.installment_group || !same(row.description, before.description) || !same(personOf(row.person_id), before.person)) continue
         if (Math.round(Number(row.amount) * 100) !== Math.round(before.amount * 100)) continue
-        const [y, m] = invoice.period.split('-').map(Number)
+        // Mês da cobrança é o da data dela; a fatura vem do fechamento do cartão.
+        const [y, m] = row.occurred_on.split('-').map(Number)
         const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
         row.description = after.description.trim().slice(0, 160)
         row.amount = Math.round(after.amount * 100) / 100
         row.person_id = ensureNamed(db.people, after.person)
         row.category_id = ensureNamed(db.categories, after.category.trim() || 'Fixas')
-        row.occurred_on = `${invoice.period.slice(0, 7)}-${String(Math.min(after.day, last)).padStart(2, '0')}`
+        row.occurred_on = `${row.occurred_on.slice(0, 7)}-${String(Math.min(after.day, last)).padStart(2, '0')}`
+        row.invoice_id = ensureInvoice(db, invoicePeriodFor(row.occurred_on, readCardFor(wallet)), wallet).id
         count++
       }
     })
@@ -264,16 +290,20 @@ export class LocalSource implements DataSource {
     if (!(db.recurring ?? []).some((item) => item.active)) return 0
     let count = 0
     await this.mutate((draft) => {
+      realignRecurring(draft)
       for (const item of draft.recurring ?? []) {
         if (!item.active) continue
         const wallet = withMain(draft.wallets).some((entry) => entry.id === item.wallet) ? item.wallet : MAIN_WALLET
+        const card = readCardFor(wallet)
         let period = item.last ? addMonthsToPeriod(item.last, 1) : item.start
         for (let guard = 0; period <= upTo && guard < 24; guard++, period = addMonthsToPeriod(period, 1)) {
-          const invoice = ensureInvoice(draft, period, wallet)
           const [y, m] = period.split('-').map(Number)
           const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+          const date = `${period.slice(0, 7)}-${String(Math.min(item.day, last)).padStart(2, '0')}`
+          // A cobrança cai na fatura pelo fechamento do cartão (dia 1 de dezembro no Nubank vai para janeiro).
+          const invoice = ensureInvoice(draft, invoicePeriodFor(date, card), wallet)
           draft.transactions.push({
-            id: uuid(), user_id: LOCAL_USER, invoice_id: invoice.id, occurred_on: `${period.slice(0, 7)}-${String(Math.min(item.day, last)).padStart(2, '0')}`,
+            id: uuid(), user_id: LOCAL_USER, invoice_id: invoice.id, occurred_on: date,
             description: item.description, amount: item.amount, person_id: ensureNamed(draft.people, item.person), category_id: ensureNamed(draft.categories, item.category),
             status: 'pending', installment_group: null, installment_number: null, installment_count: null, created_at: new Date().toISOString(),
           })
