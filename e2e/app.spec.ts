@@ -1316,7 +1316,13 @@ test('despesas fixas: editar muda a despesa e o lançamento em aberto do mês', 
   await painel.getByRole('button', { name: 'Salvar alterações' }).click()
   await expect(page.getByText(/lançamento em aberto também mudou/)).toBeVisible()
   await expect(painel.locator('.recurring-list')).toContainText('60,00')
-  await expect(painel.getByRole('button', { name: 'Lançar todo mês' })).toBeVisible()
+  await expect(painel.getByRole('button', { name: 'Nova despesa fixa' })).toBeVisible()
+  // Fechando o painel, a faixa da tela de Faturas mostra as fixas, e ela reabre a lista.
+  await painel.getByRole('button', { name: 'Fechar' }).click()
+  await expect(page.getByRole('button', { name: 'Ver despesas fixas' })).toContainText('1 ativa')
+  await expect(page.getByRole('button', { name: 'Ver despesas fixas' })).toContainText('60,00 por mês')
+  await page.getByRole('button', { name: 'Ver despesas fixas' }).click()
+  await expect(page.getByRole('region', { name: 'Despesas fixas' }).locator('.recurring-list')).toContainText('Streaming Fixo')
 })
 
 test('limite do cartão: aparece na visão geral com o uso por pessoa', async ({ page }) => {
