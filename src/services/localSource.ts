@@ -230,6 +230,31 @@ export class LocalSource implements DataSource {
     })
   }
 
+  async updateRecurringLaunches(before: Recurring, after: Recurring, from: string) {
+    let count = 0
+    const same = (a: string, b: string) => a.trim().toLocaleLowerCase('pt-BR') === b.trim().toLocaleLowerCase('pt-BR')
+    await this.mutate((db) => {
+      const personOf = (id: string | null) => db.people.find((item) => item.id === id)?.name ?? ''
+      // Mesma carteira em que a despesa fixa lança (carteira que sumiu vira a principal, como no lançamento).
+      const wallet = withMain(db.wallets).some((entry) => entry.id === before.wallet) ? before.wallet : MAIN_WALLET
+      for (const row of db.transactions) {
+        const invoice = db.invoices.find((item) => item.id === row.invoice_id)
+        if (!invoice || invoice.period < from || walletOf(invoice) !== wallet) continue
+        if (row.status === 'paid' || row.installment_group || !same(row.description, before.description) || !same(personOf(row.person_id), before.person)) continue
+        if (Math.round(Number(row.amount) * 100) !== Math.round(before.amount * 100)) continue
+        const [y, m] = invoice.period.split('-').map(Number)
+        const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+        row.description = after.description.trim().slice(0, 160)
+        row.amount = Math.round(after.amount * 100) / 100
+        row.person_id = ensureNamed(db.people, after.person)
+        row.category_id = ensureNamed(db.categories, after.category.trim() || 'Fixas')
+        row.occurred_on = `${invoice.period.slice(0, 7)}-${String(Math.min(after.day, last)).padStart(2, '0')}`
+        count++
+      }
+    })
+    return count
+  }
+
   removeRecurring(id: string) {
     return this.mutate((db) => { db.recurring = (db.recurring ?? []).filter((entry) => entry.id !== id) })
   }

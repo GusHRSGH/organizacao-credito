@@ -1299,6 +1299,26 @@ test('despesas fixas: cadastrar lança no mês e aparece na lista', async ({ pag
   await expect(page.locator('text=Streaming Fixo >> visible=true').nth(1)).toBeVisible()
 })
 
+test('despesas fixas: editar muda a despesa e o lançamento em aberto do mês', async ({ page }) => {
+  await entrar(page, 'simples')
+  await irPara(page, 'invoices')
+  await page.getByRole('button', { name: 'Mais formas de lançar' }).click()
+  await page.getByRole('menuitem', { name: /Despesas fixas/ }).click()
+  const painel = page.getByRole('region', { name: 'Despesas fixas' })
+  await painel.getByLabel('Descrição').fill('Streaming Fixo')
+  await painel.getByLabel('Valor por mês (R$)').fill('55,90')
+  await painel.getByLabel('Quem paga').fill('Ana')
+  await painel.getByRole('button', { name: 'Lançar todo mês' }).click()
+  await expect(painel.locator('.recurring-list')).toContainText('55,90')
+  await painel.getByRole('button', { name: 'Editar Streaming Fixo' }).click()
+  await expect(painel.getByLabel('Valor por mês (R$)')).toHaveValue('55,90')
+  await painel.getByLabel('Valor por mês (R$)').fill('60')
+  await painel.getByRole('button', { name: 'Salvar alterações' }).click()
+  await expect(page.getByText(/lançamento em aberto também mudou/)).toBeVisible()
+  await expect(painel.locator('.recurring-list')).toContainText('60,00')
+  await expect(painel.getByRole('button', { name: 'Lançar todo mês' })).toBeVisible()
+})
+
 test('limite do cartão: aparece na visão geral com o uso por pessoa', async ({ page }) => {
   await entrar(page)
   await importarModelo(page)

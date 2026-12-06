@@ -1272,3 +1272,8 @@ h1, h2, h3 { letter-spacing: -.02em; }
 .edit-period>span{font-size:13px;font-weight:600;color:var(--muted)}
 .edit-period-row{display:flex;gap:8px}
 .edit-period-row select{flex:1}
+
+/* Despesas fixas: edição */
+.recurring-form.editing{border:1px solid var(--primary);border-radius:14px;padding:14px}
+.recurring-editing{margin:0;grid-column:1/-1}
+.recurring-form .check{grid-column:1/-1}
