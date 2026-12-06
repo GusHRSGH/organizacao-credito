@@ -4,7 +4,8 @@ import { messageOf, money } from '../lib/format'
 import { parseMoney } from '../lib/quickEntry'
 import { detectSubscriptions } from '../lib/watch'
 import { getActiveWallet, getKnownWallets } from '../lib/wallet'
-import { currentPeriod, periodLabel } from '../services/installments'
+import { addMonthsToPeriod, currentPeriod, periodLabel, shortPeriodLabel } from '../services/installments'
+import { invoicePeriodFor, readCardFor } from '../lib/card'
 import type { DataSource, Invoice, Recurring, Transaction } from '../types'
 
 interface Props {
@@ -28,12 +29,22 @@ export default function RecurringPanel({ source, invoices, transactions, people,
   // Editando uma despesa fixa: o formulário de baixo vira o de edição.
   const [editing, setEditing] = useState<Recurring | null>(null)
   const [alsoLaunched, setAlsoLaunched] = useState(true)
+  const [adding, setAdding] = useState(false)
   function startEdit(item: Recurring) {
     setEditing(item); setAlsoLaunched(true)
     setForm({ description: item.description, amount: item.amount.toFixed(2).replace('.', ','), person: item.person, category: item.category, day: String(item.day) })
     requestAnimationFrame(() => document.getElementById('recurring-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
-  function cancelEdit() { setEditing(null); setForm(blank()) }
+  function cancelEdit() { setEditing(null); setAdding(false); setForm(blank()) }
+  // Próxima cobrança e a fatura em que ela cai, pelo fechamento do cartão da carteira.
+  function nextCharge(item: Recurring) {
+    const month = item.last ? addMonthsToPeriod(item.last, 1) : item.start
+    const [y, m] = month.split('-').map(Number)
+    const day = Math.min(item.day, new Date(Date.UTC(y, m, 0)).getUTCDate())
+    const date = `${month.slice(0, 7)}-${String(day).padStart(2, '0')}`
+    const card = readCardFor(item.wallet)
+    return { date: `${String(day).padStart(2, '0')}/${month.slice(5, 7)}`, invoice: shortPeriodLabel(invoicePeriodFor(date, card)), card: !!card }
+  }
   const load = useCallback(async () => { try { setList(await source.listRecurring()) } catch { setList([]) } }, [source])
   useEffect(() => { void load() }, [load])
   const wallets = getKnownWallets()
@@ -73,7 +84,7 @@ export default function RecurringPanel({ source, invoices, transactions, people,
     }
     const ok = await save({ id: crypto.randomUUID(), description: form.description, amount, person: form.person, category: form.category, wallet: getActiveWallet(), day: Number(form.day), active: true, start: currentPeriod() },
       `${form.description.trim()} vai ser lançada todo mês.`)
-    if (ok) setForm(blank())
+    if (ok) { setForm(blank()); setAdding(false) }
   }
 
   function adopt(sub: ReturnType<typeof detectSubscriptions>[number]) {
@@ -100,14 +111,17 @@ export default function RecurringPanel({ source, invoices, transactions, people,
   return <section className="panel recurring-panel" aria-label="Despesas fixas">
     <div className="panel-heading"><div><h2>Despesas fixas</h2><p className="panel-sub">Netflix, academia, internet: cadastre uma vez e o app lança sozinho todo mês na fatura do mês, para quem paga.</p></div><button className="text-button" onClick={onClose}>Fechar</button></div>
     {list.length > 0 && <ul className="recurring-list">{list.map((item) => <li key={item.id} className={item.active ? '' : 'off'}>
-      <span className="grow"><b>{item.description}</b><small>{money(item.amount)} · {item.person} · dia {item.day}{wallets.length > 1 ? ` · ${walletName(item.wallet)}` : ''}{item.last ? ` · lançada até ${periodLabel(item.last)}` : ''}{item.active ? '' : ' · pausada'}</small></span>
+      <span className="grow"><b>{item.description}</b><small>{money(item.amount)} · {item.person} · dia {item.day}{wallets.length > 1 ? ` · ${walletName(item.wallet)}` : ''}{item.active ? (() => { const next = nextCharge(item); return ` · próxima ${next.date}, fatura ${next.invoice}` })() : ' · pausada'}</small></span>
       <button className="text-button" disabled={busy} onClick={() => startEdit(item)} aria-label={`Editar ${item.description}`}><Icon name="edit" size={15} />Editar</button>
       <button className="text-button" disabled={busy} onClick={() => void toggle(item)}>{item.active ? 'Pausar' : 'Voltar'}</button>
       <button className="icon-button danger" aria-label={`Parar de lançar ${item.description}`} onClick={() => void remove(item)}><Icon name="trash" size={15} /></button>
     </li>)}</ul>}
     {suggestions.length > 0 && <div className="recurring-suggest"><p className="hint">O robô viu estas se repetindo todo mês:</p>
       {suggestions.map((sub) => <button key={sub.key} className="secondary-button" disabled={busy} onClick={() => adopt(sub)}><Icon name="repeat" size={15} />{sub.name} · {money(sub.monthly)}</button>)}</div>}
-    <form id="recurring-form" className={`recurring-form${editing ? ' editing' : ''}`} onSubmit={(event) => void submit(event)} aria-label={editing ? `Editar ${editing.description}` : 'Nova despesa fixa'}>
+    {list.length > 0 && !list.every((item) => readCardFor(item.wallet)) && <p className="hint">Configure o vencimento e o fechamento do cartão em Configurações para as fixas caírem na fatura certa.</p>}
+    {list.length > 0 && <p className="muted recurring-total">{list.filter((item) => item.active).length} ativas · {money(list.filter((item) => item.active).reduce((sum, item) => sum + Math.round(item.amount * 100), 0) / 100)} por mês</p>}
+    {!editing && !adding && list.length > 0 && <div className="button-row"><button className="secondary-button" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Nova despesa fixa</button></div>}
+    {(editing || adding || list.length === 0) && <form id="recurring-form" className={`recurring-form${editing ? ' editing' : ''}`} onSubmit={(event) => void submit(event)} aria-label={editing ? `Editar ${editing.description}` : 'Nova despesa fixa'}>
       {editing && <p className="recurring-editing"><b>Editando {editing.description}</b></p>}
       <label>Descrição<input value={form.description} onChange={set('description')} maxLength={160} placeholder="Ex.: Netflix" required /></label>
       <label>Valor por mês (R$)<input value={form.amount} onChange={set('amount')} inputMode="decimal" placeholder="55,90" required /></label>
@@ -119,7 +133,7 @@ export default function RecurringPanel({ source, invoices, transactions, people,
       {editing && <label className="check"><input type="checkbox" checked={alsoLaunched} onChange={(event) => setAlsoLaunched(event.target.checked)} />Mudar também o que já foi lançado a partir de {periodLabel(currentPeriod())} e ainda não foi pago</label>}
       <div className="button-row">{editing
         ? <><button className="primary-button" disabled={busy}><Icon name="check" size={16} />Salvar alterações</button><button type="button" className="text-button" onClick={cancelEdit}>Cancelar</button></>
-        : <button className="primary-button" disabled={busy}><Icon name="repeat" size={16} />Lançar todo mês</button>}</div>
-    </form>
+        : <><button className="primary-button" disabled={busy}><Icon name="repeat" size={16} />Lançar todo mês</button>{list.length > 0 && <button type="button" className="text-button" onClick={cancelEdit}>Cancelar</button>}</>}</div>
+    </form>}
   </section>
 }

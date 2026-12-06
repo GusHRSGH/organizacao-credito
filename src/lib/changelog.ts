@@ -3,6 +3,14 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 77, date: '2026-12-06', title: 'Despesas fixas à vista',
+    items: [
+      'Despesas fixas ganharam lugar no menu lateral e uma faixa na tela de Faturas com quantas estão ativas e quanto somam por mês. Um toque abre a lista.',
+      'A lista vem primeiro; o formulário só aparece em “Nova despesa fixa” ou “Editar”.',
+      'Cada fixa mostra a próxima cobrança e em qual fatura ela cai pelo fechamento do cartão.',
+    ],
+  },
+  {
     n: 76, date: '2026-12-06', title: 'Despesas fixas na fatura certa',
     items: ['Despesas fixas agora caem na fatura pelo fechamento do cartão: cobrança no dia 1 de dezembro, com o Nubank fechando dia 30, vai para a fatura de janeiro. As que ainda estão em aberto na fatura errada são levadas para a certa sozinhas.'],
   },

@@ -73,6 +73,7 @@ export default function App() {
   const [invoiceId, setInvoiceId] = useState('')
   const [alert, setAlert] = useState<{ kind: 'notice' | 'error'; text: string } | null>(null)
   const [quickSignal, setQuickSignal] = useState(0)
+  const [recurringSignal, setRecurringSignal] = useState(0)
   const [drill, setDrill] = useState<{ filter: DrillFilter; nonce: number } | null>(null)
   const goDrill = useCallback((filter: DrillFilter) => { setInvoiceId(filter.invoiceId); setDrill({ filter, nonce: Date.now() }); setPage('invoices'); window.scrollTo({ top: 0 }) }, [])
   const [menuOpen, setMenuOpen] = useState(false)
@@ -281,7 +282,7 @@ export default function App() {
     <div className="menu-backdrop" onClick={closeMenu} aria-hidden="true" />
     <aside className={`sidebar ${prefs.advanced ? '' : 'minimal'} ${sidebarMore ? 'show-extra' : ''}`}>
       <div className="brand"><LogoMark size={34} /><span className="wordmark">Chacun</span></div>
-      {nav('dashboard', 'dashboard', 'Visão geral')}{nav('invoices', 'invoices', 'Faturas e lançamentos')}{prefs.showBilling && nav('billing', 'users', 'Quem deve quanto')}{prefs.advanced && prefs.showGoals && nav('goals', 'trend-up', 'Metas e limites')}
+      {nav('dashboard', 'dashboard', 'Visão geral')}{nav('invoices', 'invoices', 'Faturas e lançamentos')}<button className="nav-item" onClick={() => { setPage('invoices'); setRecurringSignal((n) => n + 1); setMenuOpen(false) }}><span className="nav-icon"><Icon name="repeat" size={19} /></span><span className="nav-text">Despesas fixas</span></button>{prefs.showBilling && nav('billing', 'users', 'Quem deve quanto')}{prefs.advanced && prefs.showGoals && nav('goals', 'trend-up', 'Metas e limites')}
       {!prefs.advanced && <button className="nav-item nav-more-toggle" aria-expanded={sidebarMore} onClick={() => setSidebarMore(!sidebarMore)}><span className="nav-icon"><Icon name="menu" size={19} /></span><span className="nav-text">{sidebarMore ? 'Menos' : 'Mais'}</span></button>}
       <div className="nav-section nav-extra">Preferências</div>
       {nav('config', 'sparkle', 'Configurações', 'nav-extra')}{nav('settings', 'database', 'Dados e backup', 'nav-extra')}
@@ -310,7 +311,7 @@ export default function App() {
       {loaded && page === 'dashboard' && <Reminders invoices={invoices} transactions={transactions} onGo={(next) => { setPage(next); window.scrollTo({ top: 0 }) }} />}
       {!loaded && page !== 'settings' ? <p className="empty">Carregando…</p> : <Suspense fallback={<p className="empty">Carregando…</p>}>
         {page === 'dashboard' && <Dashboard everything={everything} advanced={prefs.advanced} settled={settled} onRemove={(id) => void removeSettled(id)} fees={fees} invoices={invoices} transactions={transactions} focusId={focusId} compareId={compareId} onFocus={setFocusId} onCompare={setCompareId} onGo={setPage} onDrill={goDrill} canImport={!!local} onLaunchSubs={launchSubs} />}
-        {page === 'invoices' && <Invoices source={source} invoices={invoices} transactions={transactions} history={learned} settled={settled} onRemove={(id) => void removeSettled(id)} invoiceId={invoiceId} onInvoice={setInvoiceId} onChanged={refresh} notify={notify} local={local} onBank={() => setBankOpen(true)} quickSignal={quickSignal} drill={drill} />}
+        {page === 'invoices' && <Invoices source={source} invoices={invoices} transactions={transactions} history={learned} settled={settled} onRemove={(id) => void removeSettled(id)} invoiceId={invoiceId} onInvoice={setInvoiceId} onChanged={refresh} notify={notify} local={local} onBank={() => setBankOpen(true)} quickSignal={quickSignal} drill={drill} recurringSignal={recurringSignal} />}
         {page === 'billing' && <Billing everything={everything} source={source} invoices={invoices} transactions={transactions} invoiceId={invoiceId} onInvoice={setInvoiceId} onChanged={refresh} notify={notify} onDrill={goDrill} local={local} />}
         {page === 'goals' && <Goals invoices={invoices} transactions={transactions} invoiceId={invoiceId || focusId} onInvoice={setInvoiceId} notify={notify} onDrill={goDrill} />}
         {page === 'config' && <Config people={people} categories={categories} notify={notify} />}

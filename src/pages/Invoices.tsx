@@ -1,5 +1,5 @@
 import { Icon } from '../components/Icon'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import QuickAdd from '../components/QuickAdd'
 import NewInvoiceDialog from '../components/NewInvoiceDialog'
 import PasteBill from '../components/PasteBill'
@@ -17,7 +17,7 @@ import { periodLabel } from '../services/installments'
 import { readReview, writeReview } from '../lib/reconcile'
 import { totals } from '../services/stats'
 import { useSettings } from '../lib/settings'
-import type { DataSource, Invoice, Transaction, TransactionRow } from '../types'
+import type { DataSource, Invoice, Recurring, Transaction, TransactionRow } from '../types'
 
 interface Props {
   source: DataSource
@@ -36,11 +36,13 @@ interface Props {
   onBank: () => void
   quickSignal: number
   drill: { filter: DrillFilter; nonce: number } | null
+  /** Muda quando o menu lateral pede para abrir as despesas fixas. */
+  recurringSignal?: number
 }
 
 const NEW_INVOICE = '__nova'
 
-export default function Invoices({ source, invoices, transactions, history, settled = new Set(), onRemove, invoiceId, onInvoice, onChanged, notify, local, onBank, quickSignal, drill }: Props) {
+export default function Invoices({ source, invoices, transactions, history, settled = new Set(), onRemove, invoiceId, onInvoice, onChanged, notify, local, onBank, quickSignal, drill, recurringSignal = 0 }: Props) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
   const [person, setPerson] = useState('')
@@ -51,6 +53,14 @@ export default function Invoices({ source, invoices, transactions, history, sett
   const [newOpen, setNewOpen] = useState(false)
   const [showPaste, setShowPaste] = useState(false)
   const [showRecurring, setShowRecurring] = useState(false)
+  // Despesas fixas sempre à vista: quantas são e quanto somam por mês, com atalho para a lista.
+  const [fixed, setFixed] = useState<Recurring[]>([])
+  useEffect(() => { void source.listRecurring().then(setFixed).catch(() => setFixed([])) }, [source, transactions, showRecurring])
+  const openRecurring = useCallback(() => {
+    setShowRecurring(true)
+    requestAnimationFrame(() => document.querySelector('.recurring-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }, [])
+  useEffect(() => { if (recurringSignal) openRecurring() }, [recurringSignal, openRecurring])
   // Modo simples: as outras formas de lançar ficam num menu e os filtros atrás de um botão.
   const [{ advanced }] = useSettings()
   const [moreOpen, setMoreOpen] = useState(false)
@@ -199,6 +209,13 @@ export default function Invoices({ source, invoices, transactions, history, sett
     {invoiceId && onRemove && (settled.has(invoiceId) || !transactions.some((row) => row.invoice_id === invoiceId)) && <SettledBar empty={!settled.has(invoiceId)} onRemove={() => onRemove(invoiceId)} />}
     {newOpen && <NewInvoiceDialog existing={invoices.map((item) => item.period)} busy={false} onCreate={(period) => void addInvoice(period)} onClose={() => setNewOpen(false)} />}
     <QuickAdd source={source} invoice={invoices.find((invoice) => invoice.id === invoiceId)} invoices={invoices} transactions={transactions} people={people} categories={categories} suggestions={suggestions} signal={quickSignal} onSaved={onChanged} notify={notify} />
+    {!showRecurring && <button className="fixed-strip" onClick={openRecurring} aria-label="Ver despesas fixas">
+      <Icon name="repeat" size={16} />
+      {(() => { const on = fixed.filter((item) => item.active); return on.length
+        ? <span className="grow"><b>Despesas fixas</b> · {on.length} {on.length === 1 ? 'ativa' : 'ativas'} · {money(on.reduce((sum, item) => sum + Math.round(item.amount * 100), 0) / 100)} por mês</span>
+        : <span className="grow"><b>Despesas fixas</b> · Netflix, academia: cadastre e o app lança todo mês</span> })()}
+      <span className="fixed-strip-go">Ver ›</span>
+    </button>}
     {showRecurring && <RecurringPanel source={source} invoices={invoices} transactions={transactions} people={people} categories={categories} onClose={() => setShowRecurring(false)} onChanged={onChanged} notify={notify} />}
     {showPaste && local && <PasteBill local={local} existing={invoices.map((item) => item.period)} onImported={(period) => void source.listInvoices().then((list) => { const hit = list.find((item) => item.period === period); if (hit) onInvoice(hit.id) })} people={people} categories={categories} suggestions={suggestions} onClose={() => setShowPaste(false)} onDone={onChanged} notify={notify} />}
 
