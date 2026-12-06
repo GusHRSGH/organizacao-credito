@@ -3,6 +3,10 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 76, date: '2026-12-06', title: 'Despesas fixas na fatura certa',
+    items: ['Despesas fixas agora caem na fatura pelo fechamento do cartão: cobrança no dia 1 de dezembro, com o Nubank fechando dia 30, vai para a fatura de janeiro. As que ainda estão em aberto na fatura errada são levadas para a certa sozinhas.'],
+  },
+  {
     n: 75, date: '2026-12-06', title: 'Editar despesas fixas',
     items: ['Cada despesa fixa tem Editar: muda nome, valor, quem paga, categoria e dia. Se quiser, o lançamento deste mês em diante que ainda não foi pago muda junto.'],
   },
