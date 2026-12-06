@@ -281,6 +281,27 @@ export class LocalSource implements DataSource {
     return count
   }
 
+  /** Tira os lançamentos ainda em aberto de uma despesa fixa em faturas depois de `after` (ao pausar ou parar de lançar). */
+  async dropRecurringAfter(item: Recurring, after: string) {
+    let count = 0
+    const same = (a: string, b: string) => a.trim().toLocaleLowerCase('pt-BR') === b.trim().toLocaleLowerCase('pt-BR')
+    await this.mutate((db) => {
+      const wallet = withMain(db.wallets).some((entry) => entry.id === item.wallet) ? item.wallet : MAIN_WALLET
+      const keep = db.transactions.filter((row) => {
+        const invoice = db.invoices.find((entry) => entry.id === row.invoice_id)
+        const drop = !!invoice && invoice.period > after && walletOf(invoice) === wallet && row.status !== 'paid' && !row.installment_group
+          && same(row.description, item.description) && Math.round(Number(row.amount) * 100) === Math.round(item.amount * 100)
+          && same(db.people.find((person) => person.id === row.person_id)?.name ?? '', item.person)
+        if (drop) count++
+        return !drop
+      })
+      db.transactions = keep
+      // Ao voltar, recomeça da fatura seguinte; não reaproveita o que foi tirado.
+      for (const entry of db.recurring ?? []) if (entry.id === item.id && entry.last && entry.last > after) entry.last = after
+    })
+    return count
+  }
+
   removeRecurring(id: string) {
     return this.mutate((db) => { db.recurring = (db.recurring ?? []).filter((entry) => entry.id !== id) })
   }
@@ -290,7 +311,7 @@ export class LocalSource implements DataSource {
    * Recomeça do último mês lançado e pula a cobrança que já está na fatura dela, então nunca duplica:
    * a cobrança de 1/12 com o Nubank fechando 30/11 entra na fatura de janeiro mesmo que dezembro já conste como lançado.
    */
-  async launchRecurring(upTo: string, today = new Date().toLocaleDateString('sv-SE')) {
+  async launchRecurring(upTo: string, today = new Date().toLocaleDateString('sv-SE'), ahead = 0) {
     const db = await this.read()
     if (!(db.recurring ?? []).some((item) => item.active)) return 0
     let count = 0
@@ -301,9 +322,10 @@ export class LocalSource implements DataSource {
         if (!item.active) continue
         const wallet = withMain(draft.wallets).some((entry) => entry.id === item.wallet) ? item.wallet : MAIN_WALLET
         const card = readCardFor(wallet)
-        const horizon = card ? [upTo, invoicePeriodFor(today, card)].sort()[1] : upTo
+        // Até a fatura aberta e, com `ahead`, mais alguns meses à frente (as fixas já aparecem nas próximas faturas).
+        const horizon = addMonthsToPeriod(card ? [upTo, invoicePeriodFor(today, card)].sort()[1] : upTo, ahead)
         let month = item.last ?? item.start
-        for (let guard = 0; guard < 24; guard++, month = addMonthsToPeriod(month, 1)) {
+        for (let guard = 0; guard < 36; guard++, month = addMonthsToPeriod(month, 1)) {
           const [y, m] = month.split('-').map(Number)
           const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
           const date = `${month.slice(0, 7)}-${String(Math.min(item.day, last)).padStart(2, '0')}`

@@ -3,6 +3,14 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 79, date: '2026-12-06', title: 'Despesas fixas nas próximas 6 faturas',
+    items: [
+      'Cada despesa fixa fica lançada já nas próximas 6 faturas, e a cada mês que fecha o app acrescenta a seguinte, sem repetir.',
+      'Pausar ou parar de lançar tira as próximas faturas que ainda não foram pagas; a fatura aberta e o que já foi pago ficam.',
+      'Editar a fixa muda também esses lançamentos futuros.',
+    ],
+  },
+  {
     n: 78, date: '2026-12-06', title: 'Despesas fixas até a fatura aberta',
     items: ['As despesas fixas agora são lançadas até a fatura que está aberta no cartão. A cobrança do dia 1/12, com o Nubank fechando dia 30/11, entra em janeiro mesmo que a fixa conste como lançada até dezembro, sem duplicar o que já estiver na fatura.'],
   },

@@ -4,7 +4,7 @@ import { messageOf, money } from '../lib/format'
 import { parseMoney } from '../lib/quickEntry'
 import { detectSubscriptions } from '../lib/watch'
 import { getActiveWallet, getKnownWallets } from '../lib/wallet'
-import { addMonthsToPeriod, currentPeriod, periodLabel, shortPeriodLabel } from '../services/installments'
+import { currentPeriod, periodLabel, shortPeriodLabel } from '../services/installments'
 import { invoicePeriodFor, readCardFor } from '../lib/card'
 import type { DataSource, Invoice, Recurring, Transaction } from '../types'
 
@@ -18,6 +18,9 @@ interface Props {
   onChanged: () => Promise<void>
   notify: (kind: 'notice' | 'error', text: string) => void
 }
+
+/** Quantos meses à frente da fatura aberta as fixas já ficam lançadas (6 faturas ao todo). */
+export const FIXED_AHEAD = 5
 
 const blank = () => ({ description: '', amount: '', person: '', category: '', day: '10' })
 
@@ -37,14 +40,14 @@ export default function RecurringPanel({ source, invoices, transactions, people,
   }
   function cancelEdit() { setEditing(null); setAdding(false); setForm(blank()) }
   // Próxima cobrança e a fatura em que ela cai, pelo fechamento do cartão da carteira.
-  function nextCharge(item: Recurring) {
-    const month = item.last ? addMonthsToPeriod(item.last, 1) : item.start
-    const [y, m] = month.split('-').map(Number)
+  // Até qual fatura a fixa já está lançada, pelo fechamento do cartão da carteira.
+  function launchedUntil(item: Recurring) {
+    if (!item.last) return ''
+    const [y, m] = item.last.split('-').map(Number)
     const day = Math.min(item.day, new Date(Date.UTC(y, m, 0)).getUTCDate())
-    const date = `${month.slice(0, 7)}-${String(day).padStart(2, '0')}`
-    const card = readCardFor(item.wallet)
-    return { date: `${String(day).padStart(2, '0')}/${month.slice(5, 7)}`, invoice: shortPeriodLabel(invoicePeriodFor(date, card)), card: !!card }
+    return shortPeriodLabel(invoicePeriodFor(`${item.last.slice(0, 7)}-${String(day).padStart(2, '0')}`, readCardFor(item.wallet)))
   }
+  const openInvoice = (item: Recurring) => invoicePeriodFor(new Date().toLocaleDateString('sv-SE'), readCardFor(item.wallet))
   const load = useCallback(async () => { try { setList(await source.listRecurring()) } catch { setList([]) } }, [source])
   useEffect(() => { void load() }, [load])
   const wallets = getKnownWallets()
@@ -60,9 +63,9 @@ export default function RecurringPanel({ source, invoices, transactions, people,
     setBusy(true)
     try {
       await source.saveRecurring(item)
-      const launched = await source.launchRecurring(currentPeriod())
+      const launched = await source.launchRecurring(currentPeriod(), undefined, FIXED_AHEAD)
       await load(); await onChanged()
-      notify('notice', `${text}${launched ? ` Já lancei ${launched === 1 ? 'a deste mês' : `${launched} meses`}.` : ''}`)
+      notify('notice', `${text}${launched ? ` Já deixei lançada ${launched === 1 ? 'na próxima fatura' : `nas próximas ${launched} faturas`}.` : ''}`)
       return true
     } catch (cause) { notify('error', messageOf(cause)); return false } finally { setBusy(false) }
   }
@@ -96,22 +99,24 @@ export default function RecurringPanel({ source, invoices, transactions, people,
   }
 
   async function toggle(item: Recurring) {
+    // Pausar tira as próximas faturas que ainda não foram pagas; a fatura aberta fica como está.
+    if (item.active) { try { await source.dropRecurringAfter(item, openInvoice(item)) } catch { /* segue pausando */ } }
     // Ao reativar, não lança os meses em que ficou pausada.
     const back = !item.active ? { last: item.last && item.last < currentPeriod() ? undefined : item.last, start: currentPeriod() } : {}
     await save({ ...item, active: !item.active, ...back }, item.active ? `${item.description} pausada.` : `${item.description} voltou a ser lançada.`)
   }
 
   async function remove(item: Recurring) {
-    if (!window.confirm(`Parar de lançar ${item.description}? O que já foi lançado continua nas faturas.`)) return
-    try { await source.removeRecurring(item.id); await load(); notify('notice', `${item.description} não vai mais ser lançada.`) } catch (cause) { notify('error', messageOf(cause)) }
+    if (!window.confirm(`Parar de lançar ${item.description}? Até a fatura aberta continua lançado; as próximas faturas em aberto saem.`)) return
+    try { await source.dropRecurringAfter(item, openInvoice(item)); await source.removeRecurring(item.id); await load(); await onChanged(); notify('notice', `${item.description} não vai mais ser lançada.`) } catch (cause) { notify('error', messageOf(cause)) }
   }
 
   const set = (key: keyof ReturnType<typeof blank>) => (event: { target: { value: string } }) => setForm({ ...form, [key]: event.target.value })
 
   return <section className="panel recurring-panel" aria-label="Despesas fixas">
-    <div className="panel-heading"><div><h2>Despesas fixas</h2><p className="panel-sub">Netflix, academia, internet: cadastre uma vez e o app lança sozinho todo mês na fatura do mês, para quem paga.</p></div><button className="text-button" onClick={onClose}>Fechar</button></div>
+    <div className="panel-heading"><div><h2>Despesas fixas</h2><p className="panel-sub">Netflix, academia, internet: cadastre uma vez e o app deixa lançado nas próximas 6 faturas, para quem paga, e vai renovando a cada mês.</p></div><button className="text-button" onClick={onClose}>Fechar</button></div>
     {list.length > 0 && <ul className="recurring-list">{list.map((item) => <li key={item.id} className={item.active ? '' : 'off'}>
-      <span className="grow"><b>{item.description}</b><small>{money(item.amount)} · {item.person} · dia {item.day}{wallets.length > 1 ? ` · ${walletName(item.wallet)}` : ''}{item.active ? (() => { const next = nextCharge(item); return ` · próxima ${next.date}, fatura ${next.invoice}` })() : ' · pausada'}</small></span>
+      <span className="grow"><b>{item.description}</b><small>{money(item.amount)} · {item.person} · dia {item.day}{wallets.length > 1 ? ` · ${walletName(item.wallet)}` : ''}{item.active ? (launchedUntil(item) ? ` · lançada até a fatura ${launchedUntil(item)}` : '') : ' · pausada'}</small></span>
       <button className="text-button" disabled={busy} onClick={() => startEdit(item)} aria-label={`Editar ${item.description}`}><Icon name="edit" size={15} />Editar</button>
       <button className="text-button" disabled={busy} onClick={() => void toggle(item)}>{item.active ? 'Pausar' : 'Voltar'}</button>
       <button className="icon-button danger" aria-label={`Parar de lançar ${item.description}`} onClick={() => void remove(item)}><Icon name="trash" size={15} /></button>

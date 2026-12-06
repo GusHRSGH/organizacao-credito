@@ -15,6 +15,7 @@ import { settledIds, startInvoice } from './lib/settled'
 import ModeChooser from './components/ModeChooser'
 import WalletSwitcher from './components/WalletSwitcher'
 import { writeCard } from './lib/card'
+import { FIXED_AHEAD } from './components/RecurringPanel'
 import type { Everything } from './lib/unified'
 import { setActiveWallet, setKnownWallets, useActiveWallet, withMain, type Loan, type Wallet } from './lib/wallet'
 import { buildSuggestions } from './lib/suggest'
@@ -190,11 +191,11 @@ export default function App() {
   }, [source])
   // Despesas fixas: ao abrir o app, lança as do mês que ainda não foram lançadas.
   useEffect(() => {
-    void source.launchRecurring(currentPeriod()).then((count) => {
+    void source.launchRecurring(currentPeriod(), undefined, FIXED_AHEAD).then((count) => {
       // Recarrega sempre: a despesa fixa em aberto pode ter ido para a fatura certa pelo fechamento.
       void refresh()
       if (!count) return
-      notify('notice', count === 1 ? '1 despesa fixa lançada neste mês.' : `${count} despesas fixas lançadas.`)
+      notify('notice', count === 1 ? '1 despesa fixa lançada.' : `${count} despesas fixas lançadas nas próximas faturas.`)
     }).catch(() => undefined)
   }, [source, refresh, notify])
   // Apagar fatura quitada (Visão geral e Faturas): confirma, guarda cópia e o robô continua lembrando.
