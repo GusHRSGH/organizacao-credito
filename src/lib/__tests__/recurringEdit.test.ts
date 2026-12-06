@@ -8,7 +8,7 @@ describe('editar despesa fixa', () => {
     const local = new LocalSource(new MemoryPersistence())
     const claude: Recurring = { id: 'r1', description: 'Claude Pro', amount: 110, person: 'Gustavo', category: 'Assinaturas', wallet: 'main', day: 8, active: true, start: '2026-11-01' }
     await local.saveRecurring(claude)
-    await local.launchRecurring('2026-12-01')
+    await local.launchRecurring('2026-12-01', '2026-12-06')
     const rows = await local.listAllTransactions()
     const invoices = await local.listInvoices()
     const nov = rows.find((row) => invoices.find((item) => item.id === row.invoice_id)?.period === '2026-11-01')!
