@@ -25,6 +25,15 @@ export default function RecurringPanel({ source, invoices, transactions, people,
   const [list, setList] = useState<Recurring[]>([])
   const [form, setForm] = useState(blank)
   const [busy, setBusy] = useState(false)
+  // Editando uma despesa fixa: o formulário de baixo vira o de edição.
+  const [editing, setEditing] = useState<Recurring | null>(null)
+  const [alsoLaunched, setAlsoLaunched] = useState(true)
+  function startEdit(item: Recurring) {
+    setEditing(item); setAlsoLaunched(true)
+    setForm({ description: item.description, amount: item.amount.toFixed(2).replace('.', ','), person: item.person, category: item.category, day: String(item.day) })
+    requestAnimationFrame(() => document.getElementById('recurring-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+  function cancelEdit() { setEditing(null); setForm(blank()) }
   const load = useCallback(async () => { try { setList(await source.listRecurring()) } catch { setList([]) } }, [source])
   useEffect(() => { void load() }, [load])
   const wallets = getKnownWallets()
@@ -50,6 +59,18 @@ export default function RecurringPanel({ source, invoices, transactions, people,
   async function submit(event: FormEvent) {
     event.preventDefault()
     const amount = parseMoney(form.amount) ?? 0
+    if (editing) {
+      const next: Recurring = { ...editing, description: form.description, amount, person: form.person, category: form.category, day: Number(form.day) }
+      setBusy(true)
+      try {
+        await source.saveRecurring(next)
+        const changed = alsoLaunched ? await source.updateRecurringLaunches(editing, next, currentPeriod()) : 0
+        await load(); await onChanged()
+        notify('notice', `${next.description.trim()} atualizada.${changed ? ` ${changed === 1 ? 'O lançamento em aberto também mudou' : `${changed} lançamentos em aberto também mudaram`}.` : ' Vale para os próximos meses.'}`)
+        cancelEdit()
+      } catch (cause) { notify('error', messageOf(cause)) } finally { setBusy(false) }
+      return
+    }
     const ok = await save({ id: crypto.randomUUID(), description: form.description, amount, person: form.person, category: form.category, wallet: getActiveWallet(), day: Number(form.day), active: true, start: currentPeriod() },
       `${form.description.trim()} vai ser lançada todo mês.`)
     if (ok) setForm(blank())
@@ -80,12 +101,14 @@ export default function RecurringPanel({ source, invoices, transactions, people,
     <div className="panel-heading"><div><h2>Despesas fixas</h2><p className="panel-sub">Netflix, academia, internet: cadastre uma vez e o app lança sozinho todo mês na fatura do mês, para quem paga.</p></div><button className="text-button" onClick={onClose}>Fechar</button></div>
     {list.length > 0 && <ul className="recurring-list">{list.map((item) => <li key={item.id} className={item.active ? '' : 'off'}>
       <span className="grow"><b>{item.description}</b><small>{money(item.amount)} · {item.person} · dia {item.day}{wallets.length > 1 ? ` · ${walletName(item.wallet)}` : ''}{item.last ? ` · lançada até ${periodLabel(item.last)}` : ''}{item.active ? '' : ' · pausada'}</small></span>
+      <button className="text-button" disabled={busy} onClick={() => startEdit(item)} aria-label={`Editar ${item.description}`}><Icon name="edit" size={15} />Editar</button>
       <button className="text-button" disabled={busy} onClick={() => void toggle(item)}>{item.active ? 'Pausar' : 'Voltar'}</button>
       <button className="icon-button danger" aria-label={`Parar de lançar ${item.description}`} onClick={() => void remove(item)}><Icon name="trash" size={15} /></button>
     </li>)}</ul>}
     {suggestions.length > 0 && <div className="recurring-suggest"><p className="hint">O robô viu estas se repetindo todo mês:</p>
       {suggestions.map((sub) => <button key={sub.key} className="secondary-button" disabled={busy} onClick={() => adopt(sub)}><Icon name="repeat" size={15} />{sub.name} · {money(sub.monthly)}</button>)}</div>}
-    <form className="recurring-form" onSubmit={(event) => void submit(event)}>
+    <form id="recurring-form" className={`recurring-form${editing ? ' editing' : ''}`} onSubmit={(event) => void submit(event)} aria-label={editing ? `Editar ${editing.description}` : 'Nova despesa fixa'}>
+      {editing && <p className="recurring-editing"><b>Editando {editing.description}</b></p>}
       <label>Descrição<input value={form.description} onChange={set('description')} maxLength={160} placeholder="Ex.: Netflix" required /></label>
       <label>Valor por mês (R$)<input value={form.amount} onChange={set('amount')} inputMode="decimal" placeholder="55,90" required /></label>
       <label>Quem paga<input value={form.person} onChange={set('person')} list="recurring-people" maxLength={80} required /></label>
@@ -93,7 +116,10 @@ export default function RecurringPanel({ source, invoices, transactions, people,
       <label>Dia da cobrança<input type="number" min={1} max={31} value={form.day} onChange={set('day')} required /></label>
       <datalist id="recurring-people">{people.map((name) => <option key={name} value={name} />)}</datalist>
       <datalist id="recurring-categories">{categories.map((name) => <option key={name} value={name} />)}</datalist>
-      <div className="button-row"><button className="primary-button" disabled={busy}><Icon name="repeat" size={16} />Lançar todo mês</button></div>
+      {editing && <label className="check"><input type="checkbox" checked={alsoLaunched} onChange={(event) => setAlsoLaunched(event.target.checked)} />Mudar também o que já foi lançado a partir de {periodLabel(currentPeriod())} e ainda não foi pago</label>}
+      <div className="button-row">{editing
+        ? <><button className="primary-button" disabled={busy}><Icon name="check" size={16} />Salvar alterações</button><button type="button" className="text-button" onClick={cancelEdit}>Cancelar</button></>
+        : <button className="primary-button" disabled={busy}><Icon name="repeat" size={16} />Lançar todo mês</button>}</div>
     </form>
   </section>
 }

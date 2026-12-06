@@ -163,6 +163,8 @@ export interface DataSource {
   settleAcross(rowIds: string[], fees: Array<{ invoice_id: string; name: string }>): Promise<void>
   listRecurring(): Promise<Recurring[]>
   saveRecurring(item: Recurring): Promise<void>
+  /** Leva a edição de uma despesa fixa para os lançamentos dela ainda não pagos, a partir de `from` (AAAA-MM-01). Devolve quantos mudaram. */
+  updateRecurringLaunches(before: Recurring, after: Recurring, from: string): Promise<number>
   removeRecurring(id: string): Promise<void>
   /** Lança as despesas fixas que ainda não foram lançadas até o mês `upTo`. Devolve quantas lançou. */
   launchRecurring(upTo: string): Promise<number>

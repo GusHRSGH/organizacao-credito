@@ -3,6 +3,10 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 75, date: '2026-12-06', title: 'Editar despesas fixas',
+    items: ['Cada despesa fixa tem Editar: muda nome, valor, quem paga, categoria e dia. Se quiser, o lançamento deste mês em diante que ainda não foi pago muda junto.'],
+  },
+  {
     n: 74, date: '2026-12-06', title: 'Últimos lançamentos, fatura fechada e mudar de fatura',
     items: [
       'A tela Novo gasto mostra os últimos lançamentos da fatura escolhida, com quantos são e o total. Trocou o mês, a lista acompanha.',
