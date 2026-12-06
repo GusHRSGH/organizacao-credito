@@ -237,6 +237,21 @@ export default function QuickAdd({ source, invoice, invoices = [], transactions 
     {text.trim() && choosing && parsed.installments === 1 && <div className="month-picker" role="group" aria-label="Meses para lançar">
       {options.map((period) => <button type="button" key={period} className={`month-chip ${months.includes(period) ? 'on' : ''}`} aria-pressed={months.includes(period)} onClick={() => setPicked(picked.includes(period) ? picked.filter((p) => p !== period) : [...picked, period])}>{shortPeriodLabel(period)}</button>)}
       <small className="muted">Cada mês escolhido recebe o valor cheio. Para dividir, use 3x.</small></div>}
+    {sheet && (() => {
+      // Últimos lançamentos da fatura escolhida: ajuda a ver o que já entrou e não lançar repetido.
+      const target = invoices.find((item) => item.period === periodShown)
+      const rows = target ? transactions.filter((row) => row.invoice_id === target.id) : []
+      const recent = [...rows].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '') || b.occurred_on.localeCompare(a.occurred_on)).slice(0, 8)
+      const total = rows.reduce((sum, row) => sum + Math.round(Number(row.amount) * 100), 0) / 100
+      return <section className="quick-recent" aria-label={`Últimos lançamentos de ${periodLabel(periodShown)}`}>
+        <div className="quick-recent-head"><b>Últimos em {periodLabel(periodShown)}</b>{rows.length > 0 && <small className="muted">{rows.length} {rows.length === 1 ? 'lançamento' : 'lançamentos'} · {money(total)}</small>}</div>
+        {recent.length ? <ul>{recent.map((row) => <li key={row.id} className={row.status === 'paid' ? 'done' : ''}>
+          <span className="muted">{formatDate(row.occurred_on).slice(0, 5)}</span>
+          <span className="grow">{row.description}{row.installment_count ? ` (${row.installment_number}/${row.installment_count})` : ''}<small className="muted">{row.person?.name ?? 'sem responsável'}</small></span>
+          <b>{money(Number(row.amount))}</b>
+        </li>)}</ul> : <p className="muted">Nada lançado nesta fatura ainda.</p>}
+      </section>
+    })()}
     {!text.trim() && getSettings().advanced && <p className="quick-help">Dica: cole a notificação do banco ou use o microfone, e eu monto o lançamento. Atalho: <kbd>Ctrl</kbd>+<kbd>N</kbd>. Use <b>@nome</b> para o responsável, <b>#nome</b> para a categoria, <b>3x</b> para parcelas, <b>ontem</b> ou <b>05/11</b> para a data. O que faltar eu sugiro pelo seu histórico.</p>}
   </section>
 }

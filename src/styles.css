@@ -1250,3 +1250,13 @@ h1, h2, h3 { letter-spacing: -.02em; }
 .credit-panel .grow{flex:1}
 .credit-panel .neg{color:var(--faint)}
 .credit-panel .secondary-button{justify-self:start}
+
+/* Novo gasto: últimos lançamentos da fatura escolhida */
+.quick-recent{display:grid;gap:8px;margin-top:16px}
+.quick-recent-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.quick-recent ul{list-style:none;margin:0;padding:0;display:grid}
+.quick-recent li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.quick-recent li .grow{flex:1;min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
+.quick-recent li small{font-size:12px}
+.quick-recent li.done{opacity:.55}
+.quick-recent p{margin:0;font-size:14px}
