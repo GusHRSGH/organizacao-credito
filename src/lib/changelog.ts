@@ -3,6 +3,10 @@ export interface ChangelogEntry { n: number; date: string; title: string; items:
 
 export const ENTRIES: ChangelogEntry[] = [
   {
+    n: 78, date: '2026-12-06', title: 'Despesas fixas até a fatura aberta',
+    items: ['As despesas fixas agora são lançadas até a fatura que está aberta no cartão. A cobrança do dia 1/12, com o Nubank fechando dia 30/11, entra em janeiro mesmo que a fixa conste como lançada até dezembro, sem duplicar o que já estiver na fatura.'],
+  },
+  {
     n: 77, date: '2026-12-06', title: 'Despesas fixas à vista',
     items: [
       'Despesas fixas ganharam lugar no menu lateral e uma faixa na tela de Faturas com quantas estão ativas e quanto somam por mês. Um toque abre a lista.',

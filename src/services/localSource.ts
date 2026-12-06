@@ -285,30 +285,43 @@ export class LocalSource implements DataSource {
     return this.mutate((db) => { db.recurring = (db.recurring ?? []).filter((entry) => entry.id !== id) })
   }
 
-  async launchRecurring(upTo: string) {
+  /**
+   * Lança as despesas fixas até a fatura que está aberta agora (pelo fechamento do cartão da carteira).
+   * Recomeça do último mês lançado e pula a cobrança que já está na fatura dela, então nunca duplica:
+   * a cobrança de 1/12 com o Nubank fechando 30/11 entra na fatura de janeiro mesmo que dezembro já conste como lançado.
+   */
+  async launchRecurring(upTo: string, today = new Date().toLocaleDateString('sv-SE')) {
     const db = await this.read()
     if (!(db.recurring ?? []).some((item) => item.active)) return 0
     let count = 0
+    const same = (a: string, b: string) => a.trim().toLocaleLowerCase('pt-BR') === b.trim().toLocaleLowerCase('pt-BR')
     await this.mutate((draft) => {
       realignRecurring(draft)
       for (const item of draft.recurring ?? []) {
         if (!item.active) continue
         const wallet = withMain(draft.wallets).some((entry) => entry.id === item.wallet) ? item.wallet : MAIN_WALLET
         const card = readCardFor(wallet)
-        let period = item.last ? addMonthsToPeriod(item.last, 1) : item.start
-        for (let guard = 0; period <= upTo && guard < 24; guard++, period = addMonthsToPeriod(period, 1)) {
-          const [y, m] = period.split('-').map(Number)
+        const horizon = card ? [upTo, invoicePeriodFor(today, card)].sort()[1] : upTo
+        let month = item.last ?? item.start
+        for (let guard = 0; guard < 24; guard++, month = addMonthsToPeriod(month, 1)) {
+          const [y, m] = month.split('-').map(Number)
           const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
-          const date = `${period.slice(0, 7)}-${String(Math.min(item.day, last)).padStart(2, '0')}`
-          // A cobrança cai na fatura pelo fechamento do cartão (dia 1 de dezembro no Nubank vai para janeiro).
-          const invoice = ensureInvoice(draft, invoicePeriodFor(date, card), wallet)
-          draft.transactions.push({
-            id: uuid(), user_id: LOCAL_USER, invoice_id: invoice.id, occurred_on: date,
-            description: item.description, amount: item.amount, person_id: ensureNamed(draft.people, item.person), category_id: ensureNamed(draft.categories, item.category),
-            status: 'pending', installment_group: null, installment_number: null, installment_count: null, created_at: new Date().toISOString(),
-          })
-          item.last = period
-          count++
+          const date = `${month.slice(0, 7)}-${String(Math.min(item.day, last)).padStart(2, '0')}`
+          const period = invoicePeriodFor(date, card)
+          if (period > horizon) break
+          if (month < item.start) continue
+          const invoice = ensureInvoice(draft, period, wallet)
+          const person = draft.people.find((entry) => same(entry.name, item.person))?.id
+          const already = draft.transactions.some((row) => row.invoice_id === invoice.id && same(row.description, item.description) && (!person || row.person_id === person))
+          if (!already) {
+            draft.transactions.push({
+              id: uuid(), user_id: LOCAL_USER, invoice_id: invoice.id, occurred_on: date,
+              description: item.description, amount: item.amount, person_id: ensureNamed(draft.people, item.person), category_id: ensureNamed(draft.categories, item.category),
+              status: 'pending', installment_group: null, installment_number: null, installment_count: null, created_at: new Date().toISOString(),
+            })
+            count++
+          }
+          if (!item.last || month > item.last) item.last = month
         }
       }
     })
