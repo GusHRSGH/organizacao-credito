@@ -25,4 +25,25 @@ describe('despesas fixas', () => {
     await source.removeRecurring('n')
     expect(await source.listRecurring()).toEqual([])
   })
+
+  it('deixa lançado nas próximas faturas e vai renovando sem repetir', async () => {
+    const source = new LocalSource(new MemoryPersistence())
+    await source.saveRecurring({ ...fixa, start: '2026-12-01' })
+    expect(await source.launchRecurring('2026-12-01', '2026-12-06', 5)).toBe(6)
+    expect(await source.launchRecurring('2026-12-01', '2026-12-06', 5)).toBe(0)
+    // Um mês depois, entra só a fatura nova do fim da janela.
+    expect(await source.launchRecurring('2027-01-01', '2027-01-06', 5)).toBe(1)
+    const invoices = await source.listInvoices()
+    expect(invoices.map((inv) => inv.period).sort()).toEqual(['2026-12-01', '2027-01-01', '2027-02-01', '2027-03-01', '2027-04-01', '2027-05-01', '2027-06-01'])
+  })
+
+  it('pausar tira as próximas faturas em aberto e deixa a aberta e as pagas', async () => {
+    const source = new LocalSource(new MemoryPersistence())
+    await source.saveRecurring({ ...fixa, start: '2026-12-01' })
+    await source.launchRecurring('2026-12-01', '2026-12-06', 5)
+    expect(await source.dropRecurringAfter({ ...fixa, start: '2026-12-01' }, '2026-12-01')).toBe(5)
+    const left = await source.listAllTransactions()
+    expect(left.map((row) => row.occurred_on)).toEqual(['2026-12-31'])
+    expect((await source.listRecurring())[0].last).toBe('2026-12-01')
+  })
 })

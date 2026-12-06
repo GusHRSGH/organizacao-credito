@@ -1295,7 +1295,7 @@ test('despesas fixas: cadastrar lança no mês e aparece na lista', async ({ pag
   await painel.getByLabel('Quem paga').fill('Ana')
   await painel.getByRole('button', { name: 'Lançar todo mês' }).click()
   await expect(painel.locator('.recurring-list')).toContainText('Streaming Fixo')
-  await expect(page.getByText(/Já lancei a deste mês/)).toBeVisible()
+  await expect(page.getByText(/Já deixei lançada nas próximas 6 faturas/)).toBeVisible()
   await expect(page.locator('text=Streaming Fixo >> visible=true').nth(1)).toBeVisible()
 })
 
@@ -1314,7 +1314,7 @@ test('despesas fixas: editar muda a despesa e o lançamento em aberto do mês', 
   await expect(painel.getByLabel('Valor por mês (R$)')).toHaveValue('55,90')
   await painel.getByLabel('Valor por mês (R$)').fill('60')
   await painel.getByRole('button', { name: 'Salvar alterações' }).click()
-  await expect(page.getByText(/lançamento em aberto também mudou/)).toBeVisible()
+  await expect(page.getByText(/em aberto também mud/)).toBeVisible()
   await expect(painel.locator('.recurring-list')).toContainText('60,00')
   await expect(painel.getByRole('button', { name: 'Nova despesa fixa' })).toBeVisible()
   // Fechando o painel, a faixa da tela de Faturas mostra as fixas, e ela reabre a lista.

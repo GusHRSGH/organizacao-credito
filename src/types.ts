@@ -167,7 +167,9 @@ export interface DataSource {
   updateRecurringLaunches(before: Recurring, after: Recurring, from: string): Promise<number>
   removeRecurring(id: string): Promise<void>
   /** Lança as despesas fixas que ainda não foram lançadas até o mês `upTo`. Devolve quantas lançou. */
-  launchRecurring(upTo: string): Promise<number>
+  launchRecurring(upTo: string, today?: string, ahead?: number): Promise<number>
+  /** Tira os lançamentos em aberto de uma despesa fixa em faturas depois de `after`. */
+  dropRecurringAfter(item: Recurring, after: string): Promise<number>
   /** Apaga a fatura e os lançamentos dela (com cópia automática antes). */
   removeInvoice(id: string): Promise<void>
   /** O que o robô lembra de faturas apagadas. */
